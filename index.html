@@ -61,10 +61,23 @@
   .poster footer .claim { font-size:17pt; font-weight:700; }
   .poster footer .contact { font-size:15pt; font-weight:700; }
 
+  .cell { cursor:pointer; }
+  .cell:hover { filter:brightness(.97); }
+  .modal { position:fixed; inset:0; background:rgba(20,30,70,.55); display:none; align-items:center; justify-content:center; z-index:50; }
+  .modal.open { display:flex; }
+  .modal .box { background:#fff; border-radius:12px; width:min(560px,92vw); max-height:88vh; overflow:auto; padding:20px; }
+  .modal h3 { margin:0 0 12px; font-size:17px; }
+  .modal .lib { display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:8px; margin:10px 0; }
+  .modal .lib button { padding:0; background:#eef; border:3px solid transparent; border-radius:6px; overflow:hidden; aspect-ratio:3/4; position:relative; }
+  .modal .lib button.sel { border-color:var(--coral); }
+  .modal .lib img { width:100%; height:100%; object-fit:cover; display:block; }
+  .modal .lib small { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.6); color:#fff; font-size:10px; padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .status { font-size:12px; margin-top:6px; color:#555; min-height:1em; }
+  .status.err { color:#c00; }
   @page { size:A4 portrait; margin:0; }
   @media print {
     body { background:#fff; display:block; }
-    aside { display:none; }
+    aside, .modal { display:none !important; }
     main { padding:0; display:block; overflow:visible; }
     .poster-wrap { transform:none !important; }
     .poster { box-shadow:none; }
@@ -104,7 +117,14 @@
   <label>Bildform</label>
   <select id="fit"><option value="contain">Einpassen (ganz sichtbar)</option><option value="cover">Füllen (zuschneiden)</option></select>
 
-  <h2>4. Ausgabe</h2>
+  <h2>4. GitHub-Speicher (optional)</h2>
+  <p style="font-size:12px;color:#777;margin:0 0 6px">Ohne Token bleiben hochgeladene Bilder nur in deinem Browser. Mit Token werden sie im Repo <b>BudniCoupons/PC</b> (Ordner <code>images/</code>) gespeichert und stehen allen zur Auswahl.</p>
+  <label>Zugangs-Token (Fine-grained, nur „Contents: Read and write“ für dieses Repo)</label>
+  <input type="password" id="token" placeholder="github_pat_…" autocomplete="off">
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="saveRepo" checked> Neue Uploads im Repo speichern</label>
+  <div class="status" id="status"></div>
+
+  <h2>5. Ausgabe</h2>
   <div class="row">
     <button id="print">Drucken / PDF</button>
     <button class="secondary" id="png">Als PNG</button>
@@ -128,6 +148,21 @@
   </div>
 </main>
 
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="mTitle">Feld</h3>
+    <div class="row">
+      <button id="mUpload">＋ Neues Bild hochladen</button>
+      <button class="secondary" id="mClear">Bild entfernen</button>
+    </div>
+    <div class="lib" id="mLib"></div>
+    <label>Text unten (klein)</label>
+    <input type="text" id="mCap" placeholder="z. B. Name der Karte">
+    <div class="row" style="margin-top:14px"><button id="mClose">Fertig</button></div>
+  </div>
+</div>
+<input id="file2" type="file" accept="image/*" multiple hidden>
+
 <script>
 const $ = id => document.getElementById(id);
 let images = [];            // {id, name, src}
@@ -137,23 +172,111 @@ let nextId = 1;
 
 function labelOf(id) { const im = images.find(x => x.id === id); return im ? im.label : ''; }
 
-function addFiles(files) {
+const REPO = 'BudniCoupons/PC', BRANCH = 'main';
+function setStatus(t, err) { const s = $('status'); s.textContent = t; s.className = 'status' + (err ? ' err' : ''); }
+
+function addFiles(files, target) {
   [...files].filter(f => f.type.startsWith('image/')).forEach(f => {
     const r = new FileReader();
-    r.onload = () => {
+    r.onload = async () => {
       const base = f.name.replace(/\.[^.]+$/, '');
       const answer = window.prompt('Name für dieses Bild (wird als Textvorschlag unter der Karte übernommen):', base);
       const label = (answer === null || !answer.trim()) ? base : answer.trim();
       const img = { id: String(nextId++), name: f.name, label, src: r.result };
       images.push(img);
-      // erste freie Zelle automatisch belegen + Namen als Textvorschlag
-      const free = assignment.findIndex(a => !a);
-      if (free > -1) { assignment[free] = img.id; if (!captions[free].trim()) captions[free] = label; }
-      renderAll();
+      const cell = (typeof target === 'number') ? target : assignment.findIndex(a => !a);
+      if (cell > -1) {
+        const old = labelOf(assignment[cell]);
+        assignment[cell] = img.id;
+        if (!captions[cell].trim() || captions[cell] === old) captions[cell] = label;
+      }
+      renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
+      if ($('token').value.trim() && $('saveRepo').checked) await saveToRepo(img);
     };
     r.readAsDataURL(f);
   });
 }
+
+// ---- GitHub: Bild + index.json ins Repo schreiben
+const b64 = s => btoa(unescape(encodeURIComponent(s)));
+async function gh(path, opts = {}) {
+  const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/' + path, {
+    ...opts,
+    headers: { 'Authorization': 'Bearer ' + $('token').value.trim(), 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json', ...(opts.headers || {}) }
+  });
+  return res;
+}
+async function resizeForRepo(src) {
+  const el = await new Promise((ok, no) => { const t = new Image(); t.onload = () => ok(t); t.onerror = no; t.src = src; });
+  const k = Math.min(1, 1600 / Math.max(el.width, el.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(el.width * k); cv.height = Math.round(el.height * k);
+  cv.getContext('2d').drawImage(el, 0, 0, cv.width, cv.height);
+  const png = src.startsWith('data:image/png') || src.startsWith('data:image/webp') || src.startsWith('data:image/gif');
+  return { dataUrl: png ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.9), ext: png ? 'png' : 'jpg' };
+}
+async function saveToRepo(img) {
+  try {
+    setStatus('Speichere „' + img.label + '“ im Repo …');
+    const { dataUrl, ext } = await resizeForRepo(img.src);
+    const slug = img.label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bild';
+    const file = Date.now() + '-' + slug + '.' + ext;
+    let res = await gh('images/' + file, { method: 'PUT', body: JSON.stringify({ message: 'Bild hinzufügen: ' + img.label, content: dataUrl.split(',')[1], branch: BRANCH }) });
+    if (!res.ok) throw new Error('Bild-Upload: HTTP ' + res.status + (res.status === 401 || res.status === 403 || res.status === 404 ? ' (Token/Rechte prüfen)' : ''));
+    // index.json aktualisieren (bei Konflikt einmal wiederholen)
+    for (let tries = 0; tries < 3; tries++) {
+      res = await gh('images/index.json?ref=' + BRANCH);
+      let list = [], sha;
+      if (res.ok) { const j = await res.json(); sha = j.sha; list = JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\n/g, ''))))); }
+      list.push({ file, label: img.label });
+      res = await gh('images/index.json', { method: 'PUT', body: JSON.stringify({ message: 'Bildliste aktualisieren', content: b64(JSON.stringify(list, null, 2) + '\n'), branch: BRANCH, ...(sha ? { sha } : {}) }) });
+      if (res.ok) break;
+      if (res.status !== 409 && res.status !== 422) throw new Error('Bildliste: HTTP ' + res.status);
+    }
+    if (!res.ok) throw new Error('Bildliste konnte nicht aktualisiert werden');
+    img.remote = true;
+    setStatus('✓ „' + img.label + '“ im Repo gespeichert (auf der Webseite in 1–2 Min. für alle sichtbar).');
+  } catch (e) { setStatus('Fehler beim Speichern im Repo: ' + e.message, true); }
+}
+
+// ---- Gemeinsame Bilder aus dem Repo laden
+async function loadRemote() {
+  try {
+    const res = await fetch('images/index.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const list = await res.json();
+    list.forEach(e => { if (!images.some(i => i.file === e.file)) images.push({ id: String(nextId++), name: e.file, file: e.file, label: e.label, src: 'images/' + e.file, remote: true }); });
+    renderAll();
+  } catch (e) { /* lokal (file://) oder offline: ignorieren */ }
+}
+
+// ---- Dialog beim Klick auf ein Feld
+let modalCell = -1;
+function openModal(i) { modalCell = i; $('mTitle').textContent = 'Feld ' + (i + 1); $('mCap').value = captions[i]; renderModal(); $('modal').classList.add('open'); }
+function closeModal() { modalCell = -1; $('modal').classList.remove('open'); }
+function renderModal() {
+  const lib = $('mLib'); lib.innerHTML = '';
+  if (!images.length) lib.innerHTML = '<p style="font-size:13px;color:#777;grid-column:1/-1">Noch keine Bilder – lade das erste hoch.</p>';
+  images.forEach(im => {
+    const b = document.createElement('button');
+    b.className = assignment[modalCell] === im.id ? 'sel' : '';
+    b.innerHTML = `<img src="${im.src}"><small>${im.label}</small>`;
+    b.onclick = () => {
+      const old = labelOf(assignment[modalCell]);
+      assignment[modalCell] = im.id;
+      if (!captions[modalCell].trim() || captions[modalCell] === old) captions[modalCell] = im.label;
+      $('mCap').value = captions[modalCell];
+      renderAll(); renderModal();
+    };
+    lib.appendChild(b);
+  });
+}
+$('mUpload').onclick = () => $('file2').click();
+$('file2').onchange = e => { addFiles(e.target.files, modalCell); e.target.value = ''; };
+$('mClear').onclick = () => { assignment[modalCell] = ''; renderAll(); renderModal(); };
+$('mCap').oninput = () => { captions[modalCell] = $('mCap').value; renderGrid(); renderSelects(); };
+$('mClose').onclick = closeModal;
+$('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 function renderThumbs() {
   $('thumbs').innerHTML = '';
@@ -207,6 +330,7 @@ function renderGrid() {
       : `<span class="ph">Feld ${i + 1}</span>`;
     c.appendChild(pic);
     if (captions[i].trim()) { const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = captions[i]; c.appendChild(cap); }
+    c.onclick = () => openModal(i);
     g.appendChild(c);
   }
 }
@@ -321,8 +445,11 @@ $('png').onclick = async () => {
   const a = document.createElement('a'); a.download = 'budni-plakat-a4.png'; a.href = cv.toDataURL('image/png'); a.click();
 };
 
+try { $('token').value = sessionStorage.getItem('ghtoken') || ''; } catch (e) {}
+$('token').addEventListener('input', () => { try { sessionStorage.setItem('ghtoken', $('token').value); } catch (e) {} });
 renderAll();
 fitPreview();
+loadRemote();
 </script>
 </body>
 </html>
