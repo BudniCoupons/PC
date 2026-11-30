@@ -138,6 +138,8 @@
   <label>Zugangs-Token (Fine-grained, nur „Contents: Read and write“ für dieses Repo)</label>
   <input type="password" id="token" placeholder="github_pat_…" autocomplete="off">
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="saveRepo" checked> Neue Uploads im Repo speichern</label>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rememberToken"> Token auf diesem Gerät merken</label>
+  <button class="secondary" id="pushLocal" style="width:100%;margin-top:8px">Lokale Bilder ins Repo übertragen</button>
   <div class="status" id="status"></div>
 
   <h2>5. Ausgabe</h2>
@@ -199,6 +201,10 @@
       <button class="secondary" id="nmSkip">Dateiname behalten</button>
     </div>
     <div class="status" id="nmCount"></div>
+    <div id="nmNote" style="display:none;margin-top:10px;padding:8px 10px;background:#fff3e0;border-radius:6px;font-size:12px;color:#8a4b00">
+      Ohne GitHub-Token wird dieses Bild nur in deinem Browser gespeichert, nicht im Repo.
+      <a href="#" id="nmToken" style="color:#1E3E95">Token jetzt eintragen</a>
+    </div>
   </div>
 </div>
 <input id="file2" type="file" accept="image/*" multiple hidden>
@@ -241,6 +247,7 @@ function setStatus(t, err) { const s = $('status'); s.textContent = t; s.classNa
 function askName(src, base, info) {
   return new Promise(done => {
     $('nmImg').classList.remove('zoom'); $('nmImg').src = src; $('nmInput').value = base; $('nmCount').textContent = info || '';
+    $('nmNote').style.display = $('token').value.trim() ? 'none' : 'block';
     $('nameModal').classList.add('open'); $('nmInput').focus(); $('nmInput').select();
     const fin = v => { $('nameModal').classList.remove('open'); $('nmOk').onclick = $('nmSkip').onclick = $('nmInput').onkeydown = null; done(v); };
     $('nmOk').onclick = () => fin($('nmInput').value.trim() || null);
@@ -328,7 +335,7 @@ async function saveLocal(img) {
     img.dbKey = await idb('readwrite', st => st.put({ label: img.label, src: dataUrl }));
   } catch (e) { /* Speicher nicht verfügbar: Bild bleibt nur in dieser Sitzung */ }
 }
-const dropLocal = img => { if (img.dbKey != null) idb('readwrite', st => st.delete(img.dbKey)).catch(() => {}); };
+const dropLocal = img => { const k = img.dbKey; if (k != null) idb('readwrite', st => st.delete(k)).catch(() => {}); };
 async function loadLocal() {
   try {
     const rows = await idb('readonly', st => st.getAll());
@@ -584,8 +591,27 @@ $('png').onclick = async () => {
   const a = document.createElement('a'); a.download = 'budni-plakat-a4.png'; a.href = cv.toDataURL('image/png'); a.click();
 };
 
-try { $('token').value = sessionStorage.getItem('ghtoken') || ''; } catch (e) {}
-$('token').addEventListener('input', () => { try { sessionStorage.setItem('ghtoken', $('token').value); } catch (e) {} });
+try {
+  const saved = localStorage.getItem('ghtoken');
+  $('token').value = saved || sessionStorage.getItem('ghtoken') || '';
+  $('rememberToken').checked = !!saved;
+} catch (e) {}
+function storeToken() {
+  try {
+    sessionStorage.setItem('ghtoken', $('token').value);
+    if ($('rememberToken').checked) localStorage.setItem('ghtoken', $('token').value); else localStorage.removeItem('ghtoken');
+  } catch (e) {}
+}
+$('token').addEventListener('input', storeToken);
+$('rememberToken').addEventListener('change', storeToken);
+$('nmToken').onclick = e => { e.preventDefault(); document.body.classList.remove('collapsed'); fitPreview(); $('token').scrollIntoView({ block: 'center' }); $('token').focus(); };
+$('pushLocal').onclick = async () => {
+  if (!$('token').value.trim()) { setStatus('Bitte zuerst einen Token eintragen.', true); return; }
+  const todo = images.filter(i => !i.remote && i.dbKey != null);
+  if (!todo.length) { setStatus('Keine lokalen Bilder zum Übertragen vorhanden.'); return; }
+  for (let n = 0; n < todo.length; n++) { setStatus('Übertrage ' + (n + 1) + ' von ' + todo.length + ' …'); await saveToRepo(todo[n]); if ($('status').classList.contains('err')) return; }
+  renderAll(); setStatus('✓ ' + todo.length + ' Bild(er) ins Repo übertragen (auf der Webseite in 1–2 Min. für alle sichtbar).');
+};
 renderAll();
 fitPreview();
 loadLocal().then(loadRemote);
