@@ -51,7 +51,8 @@
   .grid.c2 { grid-template-columns:repeat(2,1fr); grid-template-rows:repeat(3,1fr); }
   .grid.c3 { grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); }
   .cell { background:#e8f6fd; border:1.2mm solid var(--cyan); border-radius:6mm; overflow:hidden; display:flex; flex-direction:column; min-height:0; min-width:0; }
-  .cell .pic { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+  .cell .pic { flex:1; min-height:0; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  .pic img.free { position:absolute; max-width:none; max-height:none; object-fit:fill; user-select:none; -webkit-user-drag:none; }
   .cell .cap { flex:0 0 auto; background:#fff; color:var(--blue); font-size:8.5pt; font-weight:500; line-height:1.2; text-align:center; padding:1.6mm 2mm; white-space:pre-line; }
   .cell:nth-child(3n+2) { border-color:var(--coral); }
   .cell:nth-child(3n) { border-color:var(--blue); }
@@ -75,6 +76,13 @@
   #nameModal .box { width:min(980px,96vw); max-height:96vh; padding:16px; }
   .nm-prev { max-height:68vh; width:100%; object-fit:contain; background:#eef6fb; border-radius:8px; display:block; margin-bottom:10px; cursor:zoom-in; }
   .nm-prev.zoom { position:fixed; inset:0; z-index:80; width:100vw; height:100vh; max-height:none; margin:0; border-radius:0; background:rgba(10,15,40,.94); cursor:zoom-out; }
+  .mprev-wrap { display:flex; gap:14px; align-items:flex-start; margin:12px 0; flex-wrap:wrap; }
+  .mprev { position:relative; overflow:hidden; background:#e8f6fd; border:3px solid var(--cyan); border-radius:10px; cursor:grab; touch-action:none; flex:0 0 auto; }
+  .mprev:active { cursor:grabbing; }
+  .mprev:empty::after { content:'Erst ein Bild wählen'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:12px; color:#888; text-align:center; padding:8px; }
+  .mctl { flex:1; min-width:180px; }
+  .mctl input[type=range] { width:100%; }
+  .mctl small { color:#777; font-size:12px; display:block; margin-top:6px; }
   .status { font-size:12px; margin-top:6px; color:#555; min-height:1em; }
   .status.err { color:#c00; }
   #toggle { position:fixed; top:12px; left:12px; z-index:40; width:38px; height:38px; padding:0; font-size:20px; line-height:38px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
@@ -164,6 +172,17 @@
       <button class="secondary" id="mClear">Bild entfernen</button>
     </div>
     <div class="lib" id="mLib"></div>
+    <div class="mprev-wrap">
+      <div class="mprev" id="mPrev"></div>
+      <div class="mctl">
+        <label>Zoom: <b id="mZoomVal">100%</b></label>
+        <input type="range" id="mZoom" min="100" max="400" step="5" value="100">
+        <label>Darstellung in diesem Feld</label>
+        <select id="mFit"><option value="">Wie Standard (Menü)</option><option value="cover">Füllen (zuschneiden)</option><option value="contain">Einpassen (ganz sichtbar)</option></select>
+        <div class="row" style="margin-top:8px"><button class="secondary" id="mFill">Feld füllen</button><button class="secondary" id="mReset">Zurücksetzen</button></div>
+        <small>Bild in der Vorschau mit der Maus ziehen = Ausschnitt verschieben, Mausrad = zoomen.</small>
+      </div>
+    </div>
     <label>Text unten (klein)</label>
     <input type="text" id="mCap" placeholder="z. B. Name der Karte">
     <div class="row" style="margin-top:14px"><button id="mClose">Fertig</button></div>
@@ -188,6 +207,28 @@ const $ = id => document.getElementById(id);
 let images = [];            // {id, name, src}
 let assignment = Array(6).fill('');
 let captions = Array(6).fill('');  // image id pro Zelle
+const newView = () => ({ z: 1, fx: 0.5, fy: 0.5 });
+let views = Array.from({ length: 6 }, newView);
+let fits = Array(6).fill('');
+const fitOf = i => fits[i] || $('fit').value;
+// Position/Größe des Bildes im Feld (gleiche Formel für Vorschau, Dialog und PNG)
+function layoutImg(iw, ih, aw, ah, fit, v) {
+  const kb = fit === 'cover' ? Math.max(aw / iw, ah / ih) : Math.min(aw / iw, ah / ih);
+  const w = iw * kb * v.z, h = ih * kb * v.z;
+  return { x: (aw - w) * v.fx, y: (ah - h) * v.fy, w, h };
+}
+function placeImg(el, aw, ah, fit, v, scale = 1) {
+  if (!el.naturalWidth || !aw || !ah) return;
+  const L = layoutImg(el.naturalWidth, el.naturalHeight, aw, ah, fit, v);
+  el.style.left = L.x * scale + 'px'; el.style.top = L.y * scale + 'px';
+  el.style.width = L.w * scale + 'px'; el.style.height = L.h * scale + 'px';
+}
+function assign(i, id) {
+  const old = labelOf(assignment[i]);
+  if (assignment[i] !== id) views[i] = newView();
+  assignment[i] = id;
+  if (!captions[i].trim() || captions[i] === old) captions[i] = labelOf(id);
+}
 let nextId = 1;
 
 function labelOf(id) { const im = images.find(x => x.id === id); return im ? im.label : ''; }
@@ -218,9 +259,7 @@ async function addFiles(files, target) {
     images.push(img);
     const cell = (typeof target === 'number' && n === 0) ? target : assignment.findIndex(a => !a);
     if (cell > -1) {
-      const old = labelOf(assignment[cell]);
-      assignment[cell] = img.id;
-      if (!captions[cell].trim() || captions[cell] === old) captions[cell] = label;
+      assign(cell, img.id);
     }
     renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
     if ($('token').value.trim() && $('saveRepo').checked) await saveToRepo(img);
@@ -281,9 +320,43 @@ async function loadRemote() {
 
 // ---- Dialog beim Klick auf ein Feld
 let modalCell = -1;
+function picSize(i) { const p = $('grid').children[i] && $('grid').children[i].querySelector('.pic'); return p ? { w: p.clientWidth, h: p.clientHeight } : { w: 200, h: 300 }; }
+function renderPrev() {
+  const box = $('mPrev'); box.innerHTML = '';
+  const i = modalCell, im = images.find(x => x.id === assignment[i]), s = picSize(i);
+  const pw = Math.min(230, Math.round(260 * s.w / s.h)); const sc = pw / s.w;
+  box.style.width = pw + 'px'; box.style.height = Math.round(s.h * sc) + 'px';
+  $('mZoom').value = Math.round(views[i].z * 100); $('mZoomVal').textContent = Math.round(views[i].z * 100) + '%'; $('mFit').value = fits[i];
+  if (!im) return;
+  const el = document.createElement('img'); el.className = 'free'; el.src = im.src; box.appendChild(el);
+  const go = () => placeImg(el, s.w, s.h, fitOf(i), views[i], sc); el.onload = go; if (el.complete) go();
+}
+function viewChanged() { renderGrid(); renderPrev(); }
+(function () {
+  const box = $('mPrev'); let drag = null;
+  box.addEventListener('pointerdown', e => { if (!box.firstChild) return; drag = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); });
+  box.addEventListener('pointermove', e => {
+    if (!drag || modalCell < 0) return;
+    const i = modalCell, el = box.firstChild, s = picSize(i), sc = box.clientWidth / s.w;
+    const L = layoutImg(el.naturalWidth, el.naturalHeight, s.w, s.h, fitOf(i), views[i]);
+    const dx = (e.clientX - drag.x) / sc, dy = (e.clientY - drag.y) / sc; drag = { x: e.clientX, y: e.clientY };
+    const rx = s.w - L.w, ry = s.h - L.h;
+    if (Math.abs(rx) > 0.5) views[i].fx = Math.min(1, Math.max(0, views[i].fx + dx / rx));
+    if (Math.abs(ry) > 0.5) views[i].fy = Math.min(1, Math.max(0, views[i].fy + dy / ry));
+    viewChanged();
+  });
+  const end = () => { drag = null; };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  box.addEventListener('wheel', e => { if (modalCell < 0 || !box.firstChild) return; e.preventDefault(); const v = views[modalCell]; v.z = Math.min(4, Math.max(1, v.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); viewChanged(); }, { passive: false });
+  $('mZoom').oninput = () => { views[modalCell].z = $('mZoom').value / 100; viewChanged(); };
+  $('mFit').onchange = () => { fits[modalCell] = $('mFit').value; viewChanged(); };
+  $('mReset').onclick = () => { views[modalCell] = newView(); fits[modalCell] = ''; viewChanged(); };
+  $('mFill').onclick = () => { fits[modalCell] = 'cover'; views[modalCell] = newView(); viewChanged(); };
+})();
 function openModal(i) { modalCell = i; $('mTitle').textContent = 'Feld ' + (i + 1); $('mCap').value = captions[i]; renderModal(); $('modal').classList.add('open'); }
 function closeModal() { modalCell = -1; $('modal').classList.remove('open'); }
 function renderModal() {
+  renderPrev();
   const lib = $('mLib'); lib.innerHTML = '';
   if (!images.length) lib.innerHTML = '<p style="font-size:13px;color:#777;grid-column:1/-1">Noch keine Bilder – lade das erste hoch.</p>';
   images.forEach(im => {
@@ -291,9 +364,7 @@ function renderModal() {
     b.className = assignment[modalCell] === im.id ? 'sel' : '';
     b.innerHTML = `<img src="${im.src}"><small>${im.label}</small>`;
     b.onclick = () => {
-      const old = labelOf(assignment[modalCell]);
-      assignment[modalCell] = im.id;
-      if (!captions[modalCell].trim() || captions[modalCell] === old) captions[modalCell] = im.label;
+      assign(modalCell, im.id);
       $('mCap').value = captions[modalCell];
       renderAll(); renderModal();
     };
@@ -302,7 +373,7 @@ function renderModal() {
 }
 $('mUpload').onclick = () => $('file2').click();
 $('file2').onchange = e => { addFiles(e.target.files, modalCell); e.target.value = ''; };
-$('mClear').onclick = () => { assignment[modalCell] = ''; renderAll(); renderModal(); };
+$('mClear').onclick = () => { assignment[modalCell] = ''; views[modalCell] = newView(); renderAll(); renderModal(); };
 $('mCap').oninput = () => { captions[modalCell] = $('mCap').value; renderGrid(); renderSelects(); };
 $('mClose').onclick = closeModal;
 $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
@@ -333,9 +404,7 @@ function renderSelects() {
       images.map(im => `<option value="${im.id}">${im.label}</option>`).join('');
     sel.value = assignment[i];
     sel.onchange = () => {
-      const oldLabel = labelOf(assignment[i]);
-      assignment[i] = sel.value;
-      if (!captions[i].trim() || captions[i] === oldLabel) captions[i] = labelOf(sel.value);
+      assign(i, sel.value);
       renderSelects(); renderGrid();
     };
     row.innerHTML = `<span>${i + 1}</span>`;
@@ -356,13 +425,14 @@ function renderGrid() {
     const im = images.find(x => x.id === assignment[i]);
     const c = document.createElement('div'); c.className = 'cell';
     const pic = document.createElement('div'); pic.className = 'pic';
-    pic.innerHTML = im
-      ? `<img src="${im.src}" style="object-fit:${$('fit').value}">`
-      : `<span class="ph">Feld ${i + 1}</span>`;
+    let imgEl = null;
+    if (im) { imgEl = document.createElement('img'); imgEl.className = 'free'; imgEl.src = im.src; pic.appendChild(imgEl); }
+    else pic.innerHTML = `<span class="ph">Feld ${i + 1}</span>`;
     c.appendChild(pic);
     if (captions[i].trim()) { const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = captions[i]; c.appendChild(cap); }
     c.onclick = () => openModal(i);
     g.appendChild(c);
+    if (imgEl) { const go = () => placeImg(imgEl, pic.clientWidth, pic.clientHeight, fitOf(i), views[i]); imgEl.onload = go; if (imgEl.complete) go(); }
   }
 }
 
@@ -402,7 +472,7 @@ $('layout').onchange = renderGrid;
 $('fit').onchange = renderGrid;
 $('autofill').onclick = () => {
   if (!images.length) return;
-  assignment = assignment.map((_, i) => images[i % images.length].id);
+  assignment = assignment.map((_, i) => images[i % images.length].id); views = views.map(newView);
   captions = captions.map((c, i) => c.trim() ? c : labelOf(assignment[i]));
   renderAll();
 };
@@ -453,22 +523,23 @@ $('png').onclick = async () => {
       ctx.font = `500 ${fs}px ${F}`;
       cap.split('\n').forEach(par => { let cur = '';
         par.split(' ').forEach(w => { const t = cur ? cur + ' ' + w : w;
-          if (ctx.measureText(t).width > cw - 6*mm - 2*bw && cur) { lines.push(cur); cur = w; } else cur = t; });
+          if (ctx.measureText(t).width > cw - 4*mm - 2*bw && cur) { lines.push(cur); cur = w; } else cur = t; });
         lines.push(cur); });
     }
-    const capH = lines.length ? lines.length*lhh + 3.2*mm : 0, ph = ch - capH;
+    const ax = x + bw, ay = y + bw, aw = cw - 2*bw;
+    const capH = lines.length ? lines.length*lhh + 3.2*mm : 0, ph = ch - 2*bw - capH;
     const im = images.find(v => v.id === assignment[i]);
     if (im) {
       const el = await load(im.src);
-      const k = $('fit').value === 'cover' ? Math.max(cw/el.width, ph/el.height) : Math.min(cw/el.width, ph/el.height);
-      ctx.save(); ctx.beginPath(); ctx.rect(x, y, cw, ph); ctx.clip();
-      ctx.drawImage(el, x + (cw - el.width*k)/2, y + (ph - el.height*k)/2, el.width*k, el.height*k);
+      const L = layoutImg(el.width, el.height, aw, ph, fitOf(i), views[i]);
+      ctx.save(); ctx.beginPath(); ctx.rect(ax, ay, aw, ph); ctx.clip();
+      ctx.drawImage(el, ax + L.x, ay + L.y, L.w, L.h);
       ctx.restore();
     }
     if (lines.length) {
-      ctx.fillStyle = '#fff'; ctx.fillRect(x, y + ph, cw, capH);
+      ctx.fillStyle = '#fff'; ctx.fillRect(ax, ay + ph, aw, capH);
       ctx.fillStyle = '#1E3E95'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.font = `500 ${fs}px ${F}`;
-      lines.forEach((l, n) => ctx.fillText(l, x + cw/2, y + ph + 1.6*mm + n*lhh));
+      lines.forEach((l, n) => ctx.fillText(l, x + cw/2, ay + ph + 1.6*mm + n*lhh));
       ctx.textBaseline = 'alphabetic';
     }
     ctx.restore();
