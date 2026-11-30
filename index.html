@@ -72,7 +72,9 @@
   .modal .lib button.sel { border-color:var(--coral); }
   .modal .lib img { width:100%; height:100%; object-fit:cover; display:block; }
   .modal .lib small { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.6); color:#fff; font-size:10px; padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .nm-prev { max-height:55vh; width:100%; object-fit:contain; background:#eef6fb; border-radius:8px; display:block; margin-bottom:12px; }
+  #nameModal .box { width:min(980px,96vw); max-height:96vh; padding:16px; }
+  .nm-prev { max-height:68vh; width:100%; object-fit:contain; background:#eef6fb; border-radius:8px; display:block; margin-bottom:10px; cursor:zoom-in; }
+  .nm-prev.zoom { position:fixed; inset:0; z-index:80; width:100vw; height:100vh; max-height:none; margin:0; border-radius:0; background:rgba(10,15,40,.94); cursor:zoom-out; }
   .status { font-size:12px; margin-top:6px; color:#555; min-height:1em; }
   .status.err { color:#c00; }
   @page { size:A4 portrait; margin:0; }
@@ -164,7 +166,7 @@
 </div>
 <div class="modal" id="nameModal" style="z-index:60">
   <div class="box">
-    <h3>Wie heißt dieses Bild?</h3>
+    <h3 style="margin-bottom:8px">Wie heißt dieses Bild? <small style="font-weight:400;color:#777;font-size:12px">· Klick aufs Bild = Vollbild</small></h3>
     <img class="nm-prev" id="nmImg" alt="Vorschau">
     <input type="text" id="nmInput" placeholder="Name (wird als Text unter der Karte vorgeschlagen)">
     <div class="row" style="margin-top:14px">
@@ -191,7 +193,7 @@ function setStatus(t, err) { const s = $('status'); s.textContent = t; s.classNa
 // Großes Vorschaubild + Namensabfrage (Promise: Name oder null)
 function askName(src, base, info) {
   return new Promise(done => {
-    $('nmImg').src = src; $('nmInput').value = base; $('nmCount').textContent = info || '';
+    $('nmImg').classList.remove('zoom'); $('nmImg').src = src; $('nmInput').value = base; $('nmCount').textContent = info || '';
     $('nameModal').classList.add('open'); $('nmInput').focus(); $('nmInput').select();
     const fin = v => { $('nameModal').classList.remove('open'); $('nmOk').onclick = $('nmSkip').onclick = $('nmInput').onkeydown = null; done(v); };
     $('nmOk').onclick = () => fin($('nmInput').value.trim() || null);
@@ -299,7 +301,8 @@ $('mClear').onclick = () => { assignment[modalCell] = ''; renderAll(); renderMod
 $('mCap').oninput = () => { captions[modalCell] = $('mCap').value; renderGrid(); renderSelects(); };
 $('mClose').onclick = closeModal;
 $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('nameModal').classList.contains('open')) closeModal(); });
+$('nmImg').onclick = () => $('nmImg').classList.toggle('zoom');
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('nmImg').classList.contains('zoom')) { $('nmImg').classList.remove('zoom'); return; } if (e.key === 'Escape' && !$('nameModal').classList.contains('open')) closeModal(); });
 
 function renderThumbs() {
   $('thumbs').innerHTML = '';
