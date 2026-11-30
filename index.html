@@ -52,7 +52,7 @@
   .grid.c3 { grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); }
   .cell { background:#e8f6fd; border:1.2mm solid var(--cyan); border-radius:6mm; overflow:hidden; display:flex; flex-direction:column; min-height:0; min-width:0; }
   .cell .pic { flex:1; min-height:0; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
-  .pic img.free { position:absolute; max-width:none; max-height:none; object-fit:fill; user-select:none; -webkit-user-drag:none; }
+  img.free { position:absolute; max-width:none; max-height:none; object-fit:fill; user-select:none; -webkit-user-drag:none; }
   .cell .cap { flex:0 0 auto; background:#fff; color:var(--blue); font-size:8.5pt; font-weight:500; line-height:1.2; text-align:center; padding:1.6mm 2mm; white-space:pre-line; }
   .cell:nth-child(3n+2) { border-color:var(--coral); }
   .cell:nth-child(3n) { border-color:var(--blue); }
@@ -233,7 +233,7 @@ const $ = id => document.getElementById(id);
 let images = [];            // {id, name, src}
 let assignment = Array(6).fill('');
 let captions = Array(6).fill('');  // image id pro Zelle
-const newView = () => ({ z: 1, fx: 0.5, fy: 0.5 });
+const newView = () => ({ z: 1, ox: 0, oy: 0 });  // ox/oy: Verschiebung aus der Mitte (Anteil der Feldgröße)
 let views = Array.from({ length: 6 }, newView);
 let fits = Array(6).fill('');
 const fitOf = i => fits[i] || $('fit').value;
@@ -241,7 +241,9 @@ const fitOf = i => fits[i] || $('fit').value;
 function layoutImg(iw, ih, aw, ah, fit, v) {
   const kb = fit === 'cover' ? Math.max(aw / iw, ah / ih) : Math.min(aw / iw, ah / ih);
   const w = iw * kb * v.z, h = ih * kb * v.z;
-  return { x: (aw - w) * v.fx, y: (ah - h) * v.fy, w, h };
+  // Verschiebung 1:1; Bild bleibt im Feld (kleiner als Feld) bzw. füllt es (größer als Feld)
+  const lim = (len, area, o) => { const c = (area - len) / 2, lo = Math.min(0, area - len), hi = Math.max(0, area - len); return Math.min(hi, Math.max(lo, c + o * area)); };
+  return { x: lim(w, aw, v.ox), y: lim(h, ah, v.oy), w, h };
 }
 function placeImg(el, aw, ah, fit, v, scale = 1) {
   if (!el.naturalWidth || !aw || !ah) return;
@@ -250,9 +252,9 @@ function placeImg(el, aw, ah, fit, v, scale = 1) {
   el.style.width = L.w * scale + 'px'; el.style.height = L.h * scale + 'px';
 }
 function panView(i, dx, dy, iw, ih, aw, ah) {
-  const L = layoutImg(iw, ih, aw, ah, fitOf(i), views[i]), rx = aw - L.w, ry = ah - L.h;
-  if (Math.abs(rx) > 0.5) views[i].fx = Math.min(1, Math.max(0, views[i].fx + dx / rx));
-  if (Math.abs(ry) > 0.5) views[i].fy = Math.min(1, Math.max(0, views[i].fy + dy / ry));
+  const v = views[i]; v.ox += dx / aw; v.oy += dy / ah;
+  const L = layoutImg(iw, ih, aw, ah, fitOf(i), v);   // begrenzt
+  v.ox = (L.x - (aw - L.w) / 2) / aw; v.oy = (L.y - (ah - L.h) / 2) / ah;
 }
 const previewScale = () => { const w = $('poster').offsetWidth; return w ? $('wrap').getBoundingClientRect().width / w : 1; };
 function assign(i, id) {
@@ -412,7 +414,7 @@ function picSize(i) { const p = $('grid').children[i] && $('grid').children[i].q
 function renderPrev() {
   const box = $('mPrev'); box.innerHTML = '';
   const i = modalCell, im = images.find(x => x.id === assignment[i]), s = picSize(i);
-  const pw = Math.min(230, Math.round(260 * s.w / s.h)); const sc = pw / s.w;
+  const pw = Math.min(280, Math.round(340 * s.w / s.h)); const sc = pw / s.w;
   box.style.width = pw + 'px'; box.style.height = Math.round(s.h * sc) + 'px';
   $('mZoom').value = Math.round(views[i].z * 100); $('mZoomVal').textContent = Math.round(views[i].z * 100) + '%'; $('mFit').value = fits[i];
   if (!im) return;
