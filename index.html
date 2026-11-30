@@ -95,7 +95,7 @@
   <h2>3. Texte &amp; Farben</h2>
   <label>Überschrift</label><input type="text" id="title" value="Sammelkarten">
   <label>Unterzeile</label><input type="text" id="sub" value="Jetzt sammeln, tauschen &amp; staunen!">
-  <label>Fußzeile</label><input type="text" id="foot" value="budni.de">
+  <label>Fußzeile</label><input type="text" id="foot" value="">
   <div class="row">
     <div><label>Hintergrund</label><input type="color" id="bg" value="#ffffff"></div>
     <div><label>Titel</label><input type="color" id="fg" value="#1E3E95"></div>
@@ -215,6 +215,7 @@ function renderText() {
   $('pTitle').textContent = $('title').value;
   $('pSub').textContent = $('sub').value;
   $('pFoot').textContent = $('foot').value;
+  document.querySelector('#poster footer').style.display = $('foot').value.trim() ? '' : 'none';
   const p = $('poster');
   p.style.background = $('bg').value;
   p.style.color = $('fg').value;
@@ -276,12 +277,12 @@ $('png').onclick = async () => {
   ctx.fillStyle = $('accent').value; ctx.font = `500 ${15*pt}px ${F}`;
   ctx.fillText($('sub').value, tx, pad + lh/2 + 14*mm, W - 2*pad);
   // Fuß
-  const fh = 18*mm, fy = H - pad - fh;
-  ctx.fillStyle = '#1E3E95'; ctx.beginPath(); ctx.roundRect(pad, fy, W - 2*pad, fh, 6*mm); ctx.fill();
+  const hasFoot = $('foot').value.trim() !== '', fh = hasFoot ? 18*mm : 0, fy = H - pad - fh;
+  if (hasFoot) { ctx.fillStyle = '#1E3E95'; ctx.beginPath(); ctx.roundRect(pad, fy, W - 2*pad, fh, 6*mm); ctx.fill(); }
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-  ctx.font = `700 ${15*pt}px ${F}`; ctx.fillText($('foot').value, W/2, fy + 14*mm);
+  if (hasFoot) { ctx.font = `700 ${15*pt}px ${F}`; ctx.fillText($('foot').value, W/2, fy + 14*mm); }
   // Raster
-  const top = pad + lh + 8*mm, gh = fy - 4*mm - top, gw = W - 2*pad;
+  const top = pad + lh + 8*mm, gh = fy - (hasFoot ? 4*mm : 0) - top, gw = W - 2*pad;
   const cols = $('layout').value === 'c2' ? 2 : 3, rows = 6 / cols;
   const cw = (gw - gap*(cols-1)) / cols, ch = (gh - gap*(rows-1)) / rows;
   const bc = ['#11A9E2', '#FF7864', '#1E3E95'], bw = 1.2*mm;
