@@ -73,6 +73,7 @@
     .poster { transform:none !important; box-shadow:none; margin:0; }
     .cell .ph, .cell.sel { box-shadow:none; }
     .cell .ph { display:none; }
+    .cell.empty { visibility:hidden; }
     * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   }
 </style>
@@ -187,7 +188,7 @@ function renderGrid() {
   const g = $('grid'); g.innerHTML = '';
   for (let i = 0; i < N; i++) {
     const im = imgById(assignment[i]);
-    const c = document.createElement('div'); c.className = 'cell' + (i === selected ? ' sel' : '') + (im ? ' has-img' : '');
+    const c = document.createElement('div'); c.className = 'cell' + (i === selected ? ' sel' : '') + (im ? ' has-img' : ' empty');
     const pic = document.createElement('div'); pic.className = 'pic'; c.appendChild(pic);
     let imgEl = null;
     if (im) { imgEl = document.createElement('img'); imgEl.className = 'free'; imgEl.src = im.src; imgEl.draggable = false; pic.appendChild(imgEl); }
@@ -345,6 +346,7 @@ $('png').onclick = async () => {
   const cw = (gw - gap*(cols-1)) / cols, ch = (gh - gap*(rows-1)) / rows;
   const bc = ['#11A9E2', '#FF7864', '#1E3E95'], bw = 1.2*mm;
   for (let i = 0; i < N; i++) {
+    if (!imgById(assignment[i])) continue;   // leere Felder nicht exportieren
     const x = pad + (i % cols)*(cw+gap), y = top + Math.floor(i/cols)*(ch+gap);
     ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 6*mm); ctx.clip();
     ctx.fillStyle = '#e8f6fd'; ctx.fillRect(x, y, cw, ch);
