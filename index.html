@@ -77,10 +77,14 @@
   .nm-prev.zoom { position:fixed; inset:0; z-index:80; width:100vw; height:100vh; max-height:none; margin:0; border-radius:0; background:rgba(10,15,40,.94); cursor:zoom-out; }
   .status { font-size:12px; margin-top:6px; color:#555; min-height:1em; }
   .status.err { color:#c00; }
+  #toggle { position:fixed; top:12px; left:12px; z-index:40; width:38px; height:38px; padding:0; font-size:20px; line-height:38px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+  aside h1 { margin-left:46px; line-height:38px; }
+  body.collapsed aside { display:none; }
+  body.collapsed #toggle { background:var(--blue); }
   @page { size:A4 portrait; margin:0; }
   @media print {
     body { background:#fff; display:block; }
-    aside, .modal { display:none !important; }
+    aside, .modal, #toggle { display:none !important; }
     main { padding:0; display:block; overflow:visible; }
     .poster-wrap { transform:none !important; }
     .poster { box-shadow:none; }
@@ -89,10 +93,11 @@
   }
 </style>
 </head>
-<body>
+<body class="collapsed">
+<button id="toggle" title="Menü ein-/ausklappen">☰</button>
 
 <aside>
-  <h1>budni · A4 Plakat-Generator</h1>
+  <h1>Plakat-Generator</h1>
 
   <h2>1. Bilder hochladen</h2>
   <label class="upload" for="file">Bilder hier klicken oder hineinziehen<br><small>(mehrere möglich)</small></label>
@@ -379,7 +384,7 @@ function renderAll() { renderThumbs(); renderSelects(); renderGrid(); renderText
 function fitPreview() {
   const wrap = $('wrap'), poster = $('poster');
   const availH = window.innerHeight - 60;
-  const availW = window.innerWidth - 320 - 60;
+  const availW = window.innerWidth - (document.body.classList.contains('collapsed') ? 0 : 320) - 60;
   const w = poster.offsetWidth, h = poster.offsetHeight;
   const s = Math.min(1, availH / h, availW / w);
   wrap.style.transform = `scale(${s})`;
@@ -403,6 +408,7 @@ $('autofill').onclick = () => {
 };
 $('print').onclick = () => window.print();
 window.addEventListener('resize', fitPreview);
+$('toggle').onclick = () => { document.body.classList.toggle('collapsed'); fitPreview(); };
 window.addEventListener('beforeprint', () => { $('wrap').style.cssText = ''; });
 window.addEventListener('afterprint', fitPreview);
 
