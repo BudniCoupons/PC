@@ -83,6 +83,13 @@
   .mctl { flex:1; min-width:180px; }
   .mctl input[type=range] { width:100%; }
   .mctl small { color:#777; font-size:12px; display:block; margin-top:6px; }
+  #batchModal .box { width:min(1000px,96vw); max-height:94vh; }
+  .bgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; margin:12px 0; }
+  .bcard { border:1px solid #dde; border-radius:8px; padding:6px; background:#fafcff; }
+  .bcard img { width:100%; height:210px; object-fit:contain; background:#eef6fb; border-radius:6px; display:block; cursor:zoom-in; margin-bottom:6px; }
+  #lightbox { position:fixed; inset:0; z-index:90; background:rgba(10,15,40,.95); display:none; align-items:center; justify-content:center; cursor:zoom-out; }
+  #lightbox.open { display:flex; }
+  #lightbox img { max-width:96vw; max-height:96vh; object-fit:contain; }
   .status { font-size:12px; margin-top:6px; color:#555; min-height:1em; }
   .status.err { color:#c00; }
   #toggle { position:fixed; top:12px; left:12px; z-index:40; width:38px; height:38px; padding:0; font-size:20px; line-height:38px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
@@ -207,6 +214,16 @@
     </div>
   </div>
 </div>
+<div class="modal" id="batchModal" style="z-index:60">
+  <div class="box">
+    <h3 style="margin-bottom:4px">Bilder benennen <small id="bCount" style="font-weight:400;color:#777;font-size:12px"></small></h3>
+    <small style="color:#777">Klick aufs Bild = groß ansehen. Leer lassen = Dateiname.</small>
+    <div class="bgrid" id="bGrid"></div>
+    <div id="bNote" style="display:none;margin-bottom:10px;padding:8px 10px;background:#fff3e0;border-radius:6px;font-size:12px;color:#8a4b00">Ohne GitHub-Token werden die Bilder nur in deinem Browser gespeichert, nicht im Repo.</div>
+    <div class="row"><button id="bOk">Alle übernehmen</button><button class="secondary" id="bCancel">Abbrechen</button></div>
+  </div>
+</div>
+<div id="lightbox"><img alt=""></div>
 <input id="file2" type="file" accept="image/*" multiple hidden>
 
 <script>
@@ -257,22 +274,48 @@ function askName(src, base, info) {
 }
 const readFile = f => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
 
+const baseName = f => f.name.replace(/\.[^.]+$/, '');
+function askNames(items) {
+  return new Promise(done => {
+    const grid = $('bGrid'); grid.innerHTML = '';
+    items.forEach((it, n) => {
+      const c = document.createElement('div'); c.className = 'bcard';
+      c.innerHTML = '<img alt=""><input type="text">';
+      c.querySelector('img').src = it.src; c.querySelector('input').value = it.base; c.querySelector('input').dataset.n = n;
+      c.querySelector('img').onclick = () => { $('lightbox').firstElementChild.src = it.src; $('lightbox').classList.add('open'); };
+      grid.appendChild(c);
+    });
+    $('bCount').textContent = '· ' + items.length + ' Bilder';
+    $('bNote').style.display = $('token').value.trim() ? 'none' : 'block';
+    $('batchModal').classList.add('open');
+    const fin = v => { $('batchModal').classList.remove('open'); done(v); };
+    $('bOk').onclick = () => fin([...grid.querySelectorAll('input')].map(i => i.value.trim() || null));
+    $('bCancel').onclick = () => fin(null);
+  });
+}
+$('lightbox').onclick = () => $('lightbox').classList.remove('open');
+
 async function addFiles(files, target) {
   const list = [...files].filter(f => f.type.startsWith('image/'));
-  for (let n = 0; n < list.length; n++) {
-    const f = list[n], src = await readFile(f);
-    const base = f.name.replace(/\.[^.]+$/, '');
-    const label = (await askName(src, base, list.length > 1 ? 'Bild ' + (n + 1) + ' von ' + list.length : '')) || base;
-    const img = { id: String(nextId++), name: f.name, label, src };
-    images.push(img);
+  if (!list.length) return;
+  const srcs = await Promise.all(list.map(readFile));
+  let names;
+  if (list.length === 1) names = [await askName(srcs[0], baseName(list[0]), '')];
+  else { names = await askNames(list.map((f, n) => ({ src: srcs[n], base: baseName(f) }))); if (!names) return; }
+  const added = [];
+  list.forEach((f, n) => {
+    const label = names[n] || baseName(f);
+    const img = { id: String(nextId++), name: f.name, label, src: srcs[n] };
+    images.push(img); added.push(img);
     const cell = (typeof target === 'number' && n === 0) ? target : assignment.findIndex(a => !a);
-    if (cell > -1) {
-      assign(cell, img.id);
-    }
-    renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
-    await saveLocal(img); renderAll(); if (modalCell > -1) renderModal();
+    if (cell > -1) assign(cell, img.id);
+  });
+  renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
+  for (const img of added) {
+    await saveLocal(img);
     if ($('token').value.trim() && $('saveRepo').checked) await saveToRepo(img);
   }
+  renderAll(); if (modalCell > -1) renderModal();
 }
 
 // ---- GitHub: Bild + index.json ins Repo schreiben
@@ -419,7 +462,7 @@ $('mCap').oninput = () => { captions[modalCell] = $('mCap').value; renderGrid();
 $('mClose').onclick = closeModal;
 $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('nmImg').onclick = () => $('nmImg').classList.toggle('zoom');
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('nmImg').classList.contains('zoom')) { $('nmImg').classList.remove('zoom'); return; } if (e.key === 'Escape' && !$('nameModal').classList.contains('open')) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('lightbox').classList.contains('open')) { $('lightbox').classList.remove('open'); return; } if (e.key === 'Escape' && $('nmImg').classList.contains('zoom')) { $('nmImg').classList.remove('zoom'); return; } if (e.key === 'Escape' && !$('nameModal').classList.contains('open') && !$('batchModal').classList.contains('open')) closeModal(); });
 
 function renderThumbs() {
   $('libCount').textContent = images.length ? '· ' + images.length + ' in der Bibliothek' : '';
