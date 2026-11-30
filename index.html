@@ -135,14 +135,20 @@ let assignment = Array(6).fill('');
 let captions = Array(6).fill('');  // image id pro Zelle
 let nextId = 1;
 
+function labelOf(id) { const im = images.find(x => x.id === id); return im ? im.label : ''; }
+
 function addFiles(files) {
   [...files].filter(f => f.type.startsWith('image/')).forEach(f => {
     const r = new FileReader();
     r.onload = () => {
-      images.push({ id: String(nextId++), name: f.name, src: r.result });
-      // erste freie Zelle automatisch belegen
+      const base = f.name.replace(/\.[^.]+$/, '');
+      const answer = window.prompt('Name für dieses Bild (wird als Textvorschlag unter der Karte übernommen):', base);
+      const label = (answer === null || !answer.trim()) ? base : answer.trim();
+      const img = { id: String(nextId++), name: f.name, label, src: r.result };
+      images.push(img);
+      // erste freie Zelle automatisch belegen + Namen als Textvorschlag
       const free = assignment.findIndex(a => !a);
-      if (free > -1) assignment[free] = images[images.length - 1].id;
+      if (free > -1) { assignment[free] = img.id; if (!captions[free].trim()) captions[free] = label; }
       renderAll();
     };
     r.readAsDataURL(f);
@@ -153,8 +159,9 @@ function renderThumbs() {
   $('thumbs').innerHTML = '';
   images.forEach(img => {
     const d = document.createElement('div');
-    d.innerHTML = `<img src="${img.src}" title="${img.name}"><button title="Entfernen">×</button>`;
+    d.innerHTML = `<img src="${img.src}" title="${img.label}"><button title="Entfernen">×</button>`;
     d.querySelector('button').onclick = () => {
+      captions = captions.map((c, i) => (assignment[i] === img.id && c === img.label) ? '' : c);
       images = images.filter(i => i.id !== img.id);
       assignment = assignment.map(a => a === img.id ? '' : a);
       renderAll();
@@ -169,9 +176,14 @@ function renderSelects() {
     const row = document.createElement('div'); row.className = 'cellsel';
     const sel = document.createElement('select');
     sel.innerHTML = '<option value="">– leer –</option>' +
-      images.map(im => `<option value="${im.id}">${im.name}</option>`).join('');
+      images.map(im => `<option value="${im.id}">${im.label}</option>`).join('');
     sel.value = assignment[i];
-    sel.onchange = () => { assignment[i] = sel.value; renderGrid(); };
+    sel.onchange = () => {
+      const oldLabel = labelOf(assignment[i]);
+      assignment[i] = sel.value;
+      if (!captions[i].trim() || captions[i] === oldLabel) captions[i] = labelOf(sel.value);
+      renderSelects(); renderGrid();
+    };
     row.innerHTML = `<span>${i + 1}</span>`;
     const col = document.createElement('div'); col.style.flex = '1';
     const txt = document.createElement('input'); txt.type = 'text'; txt.placeholder = 'Text unten (klein)'; txt.value = captions[i]; txt.style.marginTop = '4px';
@@ -235,6 +247,7 @@ $('fit').onchange = renderGrid;
 $('autofill').onclick = () => {
   if (!images.length) return;
   assignment = assignment.map((_, i) => images[i % images.length].id);
+  captions = captions.map((c, i) => c.trim() ? c : labelOf(assignment[i]));
   renderAll();
 };
 $('print').onclick = () => window.print();
