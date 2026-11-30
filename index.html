@@ -63,6 +63,8 @@
   .poster footer .contact { font-size:15pt; font-weight:700; }
 
   .cell { cursor:pointer; }
+  .cell.has-img { cursor:grab; touch-action:none; }
+  .cell.has-img:active { cursor:grabbing; }
   .cell:hover { filter:brightness(.97); }
   .modal { position:fixed; inset:0; background:rgba(20,30,70,.55); display:none; align-items:center; justify-content:center; z-index:50; }
   .modal.open { display:flex; }
@@ -186,11 +188,11 @@
       <div class="mprev" id="mPrev"></div>
       <div class="mctl">
         <label>Zoom: <b id="mZoomVal">100%</b></label>
-        <input type="range" id="mZoom" min="100" max="400" step="5" value="100">
+        <input type="range" id="mZoom" min="20" max="400" step="5" value="100">
         <label>Darstellung in diesem Feld</label>
         <select id="mFit"><option value="">Wie Standard (Menü)</option><option value="cover">Füllen (zuschneiden)</option><option value="contain">Einpassen (ganz sichtbar)</option></select>
         <div class="row" style="margin-top:8px"><button class="secondary" id="mFill">Feld füllen</button><button class="secondary" id="mReset">Zurücksetzen</button></div>
-        <small>Bild in der Vorschau mit der Maus ziehen = Ausschnitt verschieben, Mausrad = zoomen.</small>
+        <small>Bild frei verschieben: in der Vorschau ziehen – oder direkt auf dem Plakat im Feld. Mausrad = zoomen (auch kleiner als das Feld).</small>
       </div>
     </div>
     <label>Text unten (klein)</label>
@@ -247,6 +249,12 @@ function placeImg(el, aw, ah, fit, v, scale = 1) {
   el.style.left = L.x * scale + 'px'; el.style.top = L.y * scale + 'px';
   el.style.width = L.w * scale + 'px'; el.style.height = L.h * scale + 'px';
 }
+function panView(i, dx, dy, iw, ih, aw, ah) {
+  const L = layoutImg(iw, ih, aw, ah, fitOf(i), views[i]), rx = aw - L.w, ry = ah - L.h;
+  if (Math.abs(rx) > 0.5) views[i].fx = Math.min(1, Math.max(0, views[i].fx + dx / rx));
+  if (Math.abs(ry) > 0.5) views[i].fy = Math.min(1, Math.max(0, views[i].fy + dy / ry));
+}
+const previewScale = () => { const w = $('poster').offsetWidth; return w ? $('wrap').getBoundingClientRect().width / w : 1; };
 function assign(i, id) {
   const old = labelOf(assignment[i]);
   if (assignment[i] !== id) views[i] = newView();
@@ -418,16 +426,13 @@ function viewChanged() { renderGrid(); renderPrev(); }
   box.addEventListener('pointermove', e => {
     if (!drag || modalCell < 0) return;
     const i = modalCell, el = box.firstChild, s = picSize(i), sc = box.clientWidth / s.w;
-    const L = layoutImg(el.naturalWidth, el.naturalHeight, s.w, s.h, fitOf(i), views[i]);
     const dx = (e.clientX - drag.x) / sc, dy = (e.clientY - drag.y) / sc; drag = { x: e.clientX, y: e.clientY };
-    const rx = s.w - L.w, ry = s.h - L.h;
-    if (Math.abs(rx) > 0.5) views[i].fx = Math.min(1, Math.max(0, views[i].fx + dx / rx));
-    if (Math.abs(ry) > 0.5) views[i].fy = Math.min(1, Math.max(0, views[i].fy + dy / ry));
+    panView(i, dx, dy, el.naturalWidth, el.naturalHeight, s.w, s.h);
     viewChanged();
   });
   const end = () => { drag = null; };
   box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
-  box.addEventListener('wheel', e => { if (modalCell < 0 || !box.firstChild) return; e.preventDefault(); const v = views[modalCell]; v.z = Math.min(4, Math.max(1, v.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); viewChanged(); }, { passive: false });
+  box.addEventListener('wheel', e => { if (modalCell < 0 || !box.firstChild) return; e.preventDefault(); const v = views[modalCell]; v.z = Math.min(4, Math.max(0.2, v.z * Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0015))); viewChanged(); }, { passive: false });
   $('mZoom').oninput = () => { views[modalCell].z = $('mZoom').value / 100; viewChanged(); };
   $('mFit').onchange = () => { fits[modalCell] = $('mFit').value; viewChanged(); };
   $('mReset').onclick = () => { views[modalCell] = newView(); fits[modalCell] = ''; viewChanged(); };
@@ -516,9 +521,30 @@ function renderGrid() {
     else pic.innerHTML = `<span class="ph">Feld ${i + 1}</span>`;
     c.appendChild(pic);
     if (captions[i].trim()) { const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = captions[i]; c.appendChild(cap); }
-    c.onclick = () => openModal(i);
     g.appendChild(c);
-    if (imgEl) { const go = () => placeImg(imgEl, pic.clientWidth, pic.clientHeight, fitOf(i), views[i]); imgEl.onload = go; if (imgEl.complete) go(); }
+    let moved = false;
+    c.onclick = () => { if (moved) { moved = false; return; } openModal(i); };
+    if (imgEl) {
+      const go = () => placeImg(imgEl, pic.clientWidth, pic.clientHeight, fitOf(i), views[i]);
+      imgEl.onload = go; if (imgEl.complete) go();
+      c.classList.add('has-img'); c.title = 'Ziehen = Bild verschieben · Mausrad = zoomen · Klick = Dialog';
+      let drag = null;
+      c.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, on: false }; c.setPointerCapture(e.pointerId); });
+      c.addEventListener('pointermove', e => {
+        if (!drag) return;
+        if (!drag.on && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
+        drag.on = true; moved = true;
+        const sc = previewScale();
+        panView(i, (e.clientX - drag.x) / sc, (e.clientY - drag.y) / sc, imgEl.naturalWidth, imgEl.naturalHeight, pic.clientWidth, pic.clientHeight);
+        drag.x = e.clientX; drag.y = e.clientY; go();
+      });
+      const end = () => { drag = null; setTimeout(() => { moved = false; }, 0); };
+      c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+      c.addEventListener('wheel', e => {
+        e.preventDefault();
+        views[i].z = Math.min(4, Math.max(0.2, views[i].z * Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0015))); go();
+      }, { passive: false });
+    }
   }
 }
 
