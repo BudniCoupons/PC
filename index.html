@@ -72,6 +72,7 @@
   .modal .lib button.sel { border-color:var(--coral); }
   .modal .lib img { width:100%; height:100%; object-fit:cover; display:block; }
   .modal .lib small { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.6); color:#fff; font-size:10px; padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .nm-prev { max-height:55vh; width:100%; object-fit:contain; background:#eef6fb; border-radius:8px; display:block; margin-bottom:12px; }
   .status { font-size:12px; margin-top:6px; color:#555; min-height:1em; }
   .status.err { color:#c00; }
   @page { size:A4 portrait; margin:0; }
@@ -161,6 +162,18 @@
     <div class="row" style="margin-top:14px"><button id="mClose">Fertig</button></div>
   </div>
 </div>
+<div class="modal" id="nameModal" style="z-index:60">
+  <div class="box">
+    <h3>Wie heißt dieses Bild?</h3>
+    <img class="nm-prev" id="nmImg" alt="Vorschau">
+    <input type="text" id="nmInput" placeholder="Name (wird als Text unter der Karte vorgeschlagen)">
+    <div class="row" style="margin-top:14px">
+      <button id="nmOk">Übernehmen</button>
+      <button class="secondary" id="nmSkip">Dateiname behalten</button>
+    </div>
+    <div class="status" id="nmCount"></div>
+  </div>
+</div>
 <input id="file2" type="file" accept="image/*" multiple hidden>
 
 <script>
@@ -175,26 +188,36 @@ function labelOf(id) { const im = images.find(x => x.id === id); return im ? im.
 const REPO = 'BudniCoupons/PC', BRANCH = 'main';
 function setStatus(t, err) { const s = $('status'); s.textContent = t; s.className = 'status' + (err ? ' err' : ''); }
 
-function addFiles(files, target) {
-  [...files].filter(f => f.type.startsWith('image/')).forEach(f => {
-    const r = new FileReader();
-    r.onload = async () => {
-      const base = f.name.replace(/\.[^.]+$/, '');
-      const answer = window.prompt('Name für dieses Bild (wird als Textvorschlag unter der Karte übernommen):', base);
-      const label = (answer === null || !answer.trim()) ? base : answer.trim();
-      const img = { id: String(nextId++), name: f.name, label, src: r.result };
-      images.push(img);
-      const cell = (typeof target === 'number') ? target : assignment.findIndex(a => !a);
-      if (cell > -1) {
-        const old = labelOf(assignment[cell]);
-        assignment[cell] = img.id;
-        if (!captions[cell].trim() || captions[cell] === old) captions[cell] = label;
-      }
-      renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
-      if ($('token').value.trim() && $('saveRepo').checked) await saveToRepo(img);
-    };
-    r.readAsDataURL(f);
+// Großes Vorschaubild + Namensabfrage (Promise: Name oder null)
+function askName(src, base, info) {
+  return new Promise(done => {
+    $('nmImg').src = src; $('nmInput').value = base; $('nmCount').textContent = info || '';
+    $('nameModal').classList.add('open'); $('nmInput').focus(); $('nmInput').select();
+    const fin = v => { $('nameModal').classList.remove('open'); $('nmOk').onclick = $('nmSkip').onclick = $('nmInput').onkeydown = null; done(v); };
+    $('nmOk').onclick = () => fin($('nmInput').value.trim() || null);
+    $('nmSkip').onclick = () => fin(null);
+    $('nmInput').onkeydown = e => { if (e.key === 'Enter') fin($('nmInput').value.trim() || null); };
   });
+}
+const readFile = f => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+
+async function addFiles(files, target) {
+  const list = [...files].filter(f => f.type.startsWith('image/'));
+  for (let n = 0; n < list.length; n++) {
+    const f = list[n], src = await readFile(f);
+    const base = f.name.replace(/\.[^.]+$/, '');
+    const label = (await askName(src, base, list.length > 1 ? 'Bild ' + (n + 1) + ' von ' + list.length : '')) || base;
+    const img = { id: String(nextId++), name: f.name, label, src };
+    images.push(img);
+    const cell = (typeof target === 'number' && n === 0) ? target : assignment.findIndex(a => !a);
+    if (cell > -1) {
+      const old = labelOf(assignment[cell]);
+      assignment[cell] = img.id;
+      if (!captions[cell].trim() || captions[cell] === old) captions[cell] = label;
+    }
+    renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
+    if ($('token').value.trim() && $('saveRepo').checked) await saveToRepo(img);
+  }
 }
 
 // ---- GitHub: Bild + index.json ins Repo schreiben
@@ -276,7 +299,7 @@ $('mClear').onclick = () => { assignment[modalCell] = ''; renderAll(); renderMod
 $('mCap').oninput = () => { captions[modalCell] = $('mCap').value; renderGrid(); renderSelects(); };
 $('mClose').onclick = closeModal;
 $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('nameModal').classList.contains('open')) closeModal(); });
 
 function renderThumbs() {
   $('thumbs').innerHTML = '';
