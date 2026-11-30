@@ -107,7 +107,7 @@
 <aside>
   <h1>Plakat-Generator</h1>
 
-  <h2>1. Bilder hochladen</h2>
+  <h2>1. Bilder hochladen <span id="libCount" style="text-transform:none;letter-spacing:0"></span></h2>
   <label class="upload" for="file">Bilder hier klicken oder hineinziehen<br><small>(mehrere möglich)</small></label>
   <input id="file" type="file" accept="image/*" multiple hidden>
   <div class="thumbs" id="thumbs"></div>
@@ -171,6 +171,7 @@
       <button id="mUpload">＋ Neues Bild hochladen</button>
       <button class="secondary" id="mClear">Bild entfernen</button>
     </div>
+    <input type="search" id="mSearch" placeholder="Bilder suchen …" style="margin-top:10px">
     <div class="lib" id="mLib"></div>
     <div class="mprev-wrap">
       <div class="mprev" id="mPrev"></div>
@@ -262,6 +263,7 @@ async function addFiles(files, target) {
       assign(cell, img.id);
     }
     renderAll(); if (modalCell > -1) { renderModal(); $('mCap').value = captions[modalCell]; }
+    await saveLocal(img); renderAll(); if (modalCell > -1) renderModal();
     if ($('token').value.trim() && $('saveRepo').checked) await saveToRepo(img);
   }
 }
@@ -302,9 +304,37 @@ async function saveToRepo(img) {
       if (res.status !== 409 && res.status !== 422) throw new Error('Bildliste: HTTP ' + res.status);
     }
     if (!res.ok) throw new Error('Bildliste konnte nicht aktualisiert werden');
-    img.remote = true;
+    img.remote = true; img.file = file; dropLocal(img); img.dbKey = null;
     setStatus('✓ „' + img.label + '“ im Repo gespeichert (auf der Webseite in 1–2 Min. für alle sichtbar).');
   } catch (e) { setStatus('Fehler beim Speichern im Repo: ' + e.message, true); }
+}
+
+// ---- Lokale Bibliothek (bleibt im Browser erhalten, auch nach Neuladen)
+function idb(mode, fn) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('budni-plakat', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('imgs', { keyPath: 'key', autoIncrement: true });
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction('imgs', mode), q = fn(tx.objectStore('imgs'));
+      tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error);
+    };
+  });
+}
+async function saveLocal(img) {
+  try {
+    const { dataUrl } = await resizeForRepo(img.src);
+    img.src = dataUrl;
+    img.dbKey = await idb('readwrite', st => st.put({ label: img.label, src: dataUrl }));
+  } catch (e) { /* Speicher nicht verfügbar: Bild bleibt nur in dieser Sitzung */ }
+}
+const dropLocal = img => { if (img.dbKey != null) idb('readwrite', st => st.delete(img.dbKey)).catch(() => {}); };
+async function loadLocal() {
+  try {
+    const rows = await idb('readonly', st => st.getAll());
+    (rows || []).forEach(r => images.push({ id: String(nextId++), name: r.label, label: r.label, src: r.src, dbKey: r.key }));
+    renderAll();
+  } catch (e) { /* ignorieren */ }
 }
 
 // ---- Gemeinsame Bilder aus dem Repo laden
@@ -353,13 +383,16 @@ function viewChanged() { renderGrid(); renderPrev(); }
   $('mReset').onclick = () => { views[modalCell] = newView(); fits[modalCell] = ''; viewChanged(); };
   $('mFill').onclick = () => { fits[modalCell] = 'cover'; views[modalCell] = newView(); viewChanged(); };
 })();
-function openModal(i) { modalCell = i; $('mTitle').textContent = 'Feld ' + (i + 1); $('mCap').value = captions[i]; renderModal(); $('modal').classList.add('open'); }
+function openModal(i) {
+  $('mSearch').value = ''; modalCell = i; $('mTitle').textContent = 'Feld ' + (i + 1); $('mCap').value = captions[i]; renderModal(); $('modal').classList.add('open'); }
 function closeModal() { modalCell = -1; $('modal').classList.remove('open'); }
 function renderModal() {
   renderPrev();
   const lib = $('mLib'); lib.innerHTML = '';
   if (!images.length) lib.innerHTML = '<p style="font-size:13px;color:#777;grid-column:1/-1">Noch keine Bilder – lade das erste hoch.</p>';
-  images.forEach(im => {
+  const q = $('mSearch').value.trim().toLowerCase();
+  if (images.length && !images.some(im => im.label.toLowerCase().includes(q))) lib.innerHTML = '<p style="font-size:13px;color:#777;grid-column:1/-1">Kein Treffer.</p>';
+  images.filter(im => im.label.toLowerCase().includes(q)).forEach(im => {
     const b = document.createElement('button');
     b.className = assignment[modalCell] === im.id ? 'sel' : '';
     b.innerHTML = `<img src="${im.src}"><small>${im.label}</small>`;
@@ -371,6 +404,7 @@ function renderModal() {
     lib.appendChild(b);
   });
 }
+$('mSearch').oninput = renderModal;
 $('mUpload').onclick = () => $('file2').click();
 $('file2').onchange = e => { addFiles(e.target.files, modalCell); e.target.value = ''; };
 $('mClear').onclick = () => { assignment[modalCell] = ''; views[modalCell] = newView(); renderAll(); renderModal(); };
@@ -381,11 +415,13 @@ $('nmImg').onclick = () => $('nmImg').classList.toggle('zoom');
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('nmImg').classList.contains('zoom')) { $('nmImg').classList.remove('zoom'); return; } if (e.key === 'Escape' && !$('nameModal').classList.contains('open')) closeModal(); });
 
 function renderThumbs() {
+  $('libCount').textContent = images.length ? '· ' + images.length + ' in der Bibliothek' : '';
   $('thumbs').innerHTML = '';
   images.forEach(img => {
     const d = document.createElement('div');
     d.innerHTML = `<img src="${img.src}" title="${img.label}"><button title="Entfernen">×</button>`;
     d.querySelector('button').onclick = () => {
+      dropLocal(img);
       captions = captions.map((c, i) => (assignment[i] === img.id && c === img.label) ? '' : c);
       images = images.filter(i => i.id !== img.id);
       assignment = assignment.map(a => a === img.id ? '' : a);
@@ -552,7 +588,7 @@ try { $('token').value = sessionStorage.getItem('ghtoken') || ''; } catch (e) {}
 $('token').addEventListener('input', () => { try { sessionStorage.setItem('ghtoken', $('token').value); } catch (e) {} });
 renderAll();
 fitPreview();
-loadRemote();
+loadLocal().then(loadRemote);
 </script>
 </body>
 </html>
