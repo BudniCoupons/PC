@@ -323,11 +323,17 @@ async function saveToRepo(img) {
   } catch (e) { setStatus('Fehler beim Speichern im Repo: ' + e.message, true); $('gh').open = true; }
 }
 async function loadRemote() {
-  try {
-    const res = await fetch('images/index.json', { cache: 'no-store' }); if (!res.ok) return;
-    (await res.json()).forEach(e => { if (!images.some(i => i.file === e.file)) images.push({ id: String(nextId++), label: e.label, file: e.file, src: 'images/' + e.file, remote: true }); });
-    renderLib();
+  const add = (file, label) => { if (!images.some(i => i.file === file)) images.push({ id: String(nextId++), label, file, src: 'images/' + encodeURIComponent(file), remote: true }); };
+  const clean = f => f.replace(/\.[^.]+$/, '').replace(/^\d{10,}-/, '').replace(/[_-]+/g, ' ').trim();
+  try {   // 1) Bildliste mit Namen (von der Seite selbst hochgeladene Bilder)
+    const res = await fetch('images/index.json', { cache: 'no-store' });
+    if (res.ok) (await res.json()).forEach(e => add(e.file, e.label));
   } catch (e) {}
+  try {   // 2) Ordner direkt lesen: Dateien, die jemand per GitHub-Oberfläche in /images ablegt, erscheinen automatisch
+    const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/images?ref=' + BRANCH);
+    if (res.ok) (await res.json()).filter(f => f.type === 'file' && /\.(png|jpe?g|webp|gif)$/i.test(f.name)).forEach(f => add(f.name, clean(f.name)));
+  } catch (e) {}
+  renderLib();
 }
 
 /* ---------- PNG-Export (A4, 300 dpi) ---------- */
