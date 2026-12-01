@@ -22,11 +22,19 @@
   .drop:hover, .drop.over { border-color:var(--cyan); background:#eef9fe; color:var(--blue); }
   .drop b { display:block; font-size:15px; color:var(--blue); margin-bottom:2px; }
   .lib { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:12px; }
-  .lib .th { position:relative; aspect-ratio:3/4; border-radius:6px; overflow:hidden; background:#eef; cursor:grab; border:2px solid transparent; }
-  .lib .th.used { border-color:var(--cyan); }
+  .lib .thc { cursor:grab; min-width:0; }
+  .lib .th { position:relative; aspect-ratio:3/4; border-radius:6px; overflow:hidden; background:#eef; border:2px solid transparent; }
+  .lib .thc.used .th { border-color:var(--cyan); }
   .lib .th img { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
-  .lib .th button { position:absolute; top:2px; right:2px; padding:0; width:18px; height:18px; line-height:18px; font-size:12px; border-radius:50%; background:rgba(0,0,0,.6); opacity:0; }
-  .lib .th:hover button { opacity:1; }
+  .lib .th button { position:absolute; top:3px; padding:0; width:20px; height:20px; line-height:20px; font-size:12px; border-radius:50%; background:rgba(30,62,149,.85); }
+  .lib .th .zoom { left:3px; font-size:11px; }
+  .lib .th .del { right:3px; opacity:0; }
+  .lib .thc:hover .del { opacity:1; }
+  .lib .tl { font-size:10px; line-height:1.25; color:#556; margin-top:3px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
+  #zoomBox { position:fixed; inset:0; z-index:90; background:rgba(10,15,40,.92); display:none; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px; cursor:zoom-out; }
+  #zoomBox.open { display:flex; }
+  #zoomBox img { max-width:94vw; max-height:84vh; object-fit:contain; border-radius:6px; background:#fff; }
+  #zoomBox div { color:#fff; font-size:15px; text-align:center; max-width:90vw; }
   .hint { font-size:12px; color:#778; margin:8px 0 0; }
   details { margin-top:22px; font-size:13px; }
   details summary { cursor:pointer; color:#778; }
@@ -68,7 +76,7 @@
   @page { size:A4 portrait; margin:0; }
   @media print {
     body { background:#fff; display:block; }
-    aside, .tools { display:none !important; }
+    aside, .tools, #zoomBox { display:none !important; }
     main { padding:0; display:block; overflow:visible; }
     .poster { transform:none !important; box-shadow:none; margin:0; }
     .cell .ph, .cell.sel { box-shadow:none; }
@@ -117,6 +125,7 @@
     <div class="grid" id="grid"></div>
   </div>
 </main>
+<div id="zoomBox"><img alt=""><div></div></div>
 <input id="fileCell" type="file" accept="image/*" multiple hidden>
 
 <script>
@@ -164,16 +173,19 @@ function targetCell() {
 }
 
 /* ---------- Bibliothek (Seitenleiste) ---------- */
+function showZoom(im) { const z = $('zoomBox'); z.querySelector('img').src = im.src; z.querySelector('div').textContent = im.label; z.classList.add('open'); }
 function renderLib() {
   const lib = $('lib'); lib.innerHTML = '';
   images.forEach(im => {
-    const d = document.createElement('div'); d.className = 'th' + (assignment.includes(im.id) ? ' used' : '');
+    const d = document.createElement('div'); d.className = 'thc' + (assignment.includes(im.id) ? ' used' : '');
     d.draggable = true; d.title = im.label;
-    d.innerHTML = '<img alt=""><button title="Aus der Liste entfernen">×</button>';
-    d.querySelector('img').src = im.src;
+    d.innerHTML = '<div class="th"><img alt=""><button class="zoom" title="Vergrößern">🔍</button><button class="del" title="Aus der Liste entfernen">×</button></div><div class="tl"></div>';
+    d.querySelector('img').src = im.src; const m = im.label.match(/^(PLU [^(]*?)\s*\((\d+) · (.+)\)$/);
+    d.querySelector('.tl').textContent = m ? m[3] + ' · ' + m[1] : im.label;
     d.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'img:' + im.id); e.dataTransfer.effectAllowed = 'copy'; });
     d.onclick = () => { const c = targetCell(); assign(c, im.id); selected = c; renderGrid(); renderLib(); };
-    d.querySelector('button').onclick = e => {
+    d.querySelector('.zoom').onclick = e => { e.stopPropagation(); showZoom(im); };
+    d.querySelector('.del').onclick = e => {
       e.stopPropagation(); dropLocal(im);
       assignment = assignment.map((a, i) => { if (a === im.id) { captions[i] = ''; return ''; } return a; });
       images = images.filter(x => x.id !== im.id); renderGrid(); renderLib();
@@ -388,6 +400,8 @@ window.addEventListener('afterprint', fitPreview);
 window.addEventListener('resize', fitPreview);
 
 /* ---------- Events ---------- */
+$('zoomBox').onclick = () => $('zoomBox').classList.remove('open');
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('zoomBox').classList.remove('open'); });
 $('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
 $('fileCell').onchange = e => { addFiles(e.target.files, +e.target.dataset.cell); e.target.value = ''; };
 const drop = $('drop');
