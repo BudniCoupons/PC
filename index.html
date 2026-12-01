@@ -153,7 +153,7 @@ const previewScale = () => { const w = $('poster').offsetWidth; return w ? $('po
 
 /* ---------- Zuweisen ---------- */
 function assign(i, id) {
-  if (assignment[i] !== id) views[i] = newView();
+  if (assignment[i] !== id) { views[i] = newView(); fits[i] = (imgById(id) || {}).fit || 'cover'; }
   const old = labelOf(assignment[i]);
   assignment[i] = id;
   if ($('showNames').checked && (!captions[i].trim() || captions[i] === old)) captions[i] = labelOf(id);
@@ -323,11 +323,11 @@ async function saveToRepo(img) {
   } catch (e) { setStatus('Fehler beim Speichern im Repo: ' + e.message, true); $('gh').open = true; }
 }
 async function loadRemote() {
-  const add = (file, label) => { if (!images.some(i => i.file === file)) images.push({ id: String(nextId++), label, file, src: 'images/' + encodeURIComponent(file), remote: true }); };
+  const add = (file, label, fit) => { if (!images.some(i => i.file === file)) images.push({ id: String(nextId++), label, file, fit, src: 'images/' + encodeURIComponent(file), remote: true }); };
   const clean = f => f.replace(/\.[^.]+$/, '').replace(/^\d{10,}-/, '').replace(/[_-]+/g, ' ').trim();
   try {   // 1) Bildliste mit Namen (von der Seite selbst hochgeladene Bilder)
     const res = await fetch('images/index.json', { cache: 'no-store' });
-    if (res.ok) (await res.json()).forEach(e => add(e.file, e.label));
+    if (res.ok) (await res.json()).forEach(e => add(e.file, e.label, e.fit));
   } catch (e) {}
   try {   // 2) Ordner direkt lesen: Dateien, die jemand per GitHub-Oberfläche in /images ablegt, erscheinen automatisch
     const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/images?ref=' + BRANCH);
