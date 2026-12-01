@@ -21,6 +21,12 @@
   .drop { border:2px dashed #aab; border-radius:10px; padding:18px 10px; text-align:center; font-size:14px; color:#667; cursor:pointer; display:block; }
   .drop:hover, .drop.over { border-color:var(--cyan); background:#eef9fe; color:var(--blue); }
   .drop b { display:block; font-size:15px; color:var(--blue); margin-bottom:2px; }
+  .tabs { display:flex; gap:0; margin-top:12px; border:1.5px solid var(--blue); border-radius:8px; overflow:hidden; }
+  .tabs button { flex:1; border-radius:0; background:#fff; color:var(--blue); padding:7px 6px; font-size:13px; }
+  .tabs button.on { background:var(--blue); color:#fff; }
+  .lib.logos { grid-template-columns:repeat(2,1fr); }
+  .lib.logos .th { aspect-ratio:16/9; background:#fff; border:1px solid #dde; }
+  .lib.logos .th img { object-fit:contain; }
   .lib { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:12px; }
   .lib .thc { cursor:grab; min-width:0; }
   .lib .th { position:relative; aspect-ratio:3/4; border-radius:6px; overflow:hidden; background:#eef; border:2px solid transparent; }
@@ -57,6 +63,7 @@
   .cell { position:relative; background:#e8f6fd; border:1.2mm solid var(--cyan); border-radius:6mm; overflow:hidden; display:flex; flex-direction:column; min-width:0; min-height:0; }
   .cell:nth-child(3n+2) { border-color:var(--coral); }
   .cell:nth-child(3n) { border-color:var(--blue); }
+  .cell.logo { background:#fff; }
   .cell.sel { box-shadow:0 0 0 1.2mm rgba(17,169,226,.35); }
   .cell.over { background:#cfeefb; }
   .cell.has-img { cursor:grab; touch-action:none; }
@@ -99,6 +106,7 @@
     klicken oder hierher ziehen
   </label>
   <input id="file" type="file" accept="image/*" multiple hidden>
+  <div class="tabs"><button id="tabBild" class="on">Bilder <span id="nBild"></span></button><button id="tabLogo">Logos <span id="nLogo"></span></button></div>
   <div class="lib" id="lib"></div>
   <p class="hint" id="libHint">Bilder auf ein Feld ziehen – oder anklicken, dann landet es im nächsten freien Feld.</p>
 
@@ -139,7 +147,7 @@ let assignment = Array(N).fill('');
 let captions   = Array(N).fill('');
 let views = Array.from({ length: N }, () => ({ z: 1, ox: 0, oy: 0 }));
 let fits  = Array(N).fill('cover');    // 'cover' = Feld füllen, 'contain' = ganz sichtbar
-let selected = -1, nextId = 1;
+let selected = -1, nextId = 1, libTab = 'bild';   // 'bild' | 'logo'
 const newView = () => ({ z: 1, ox: 0, oy: 0 });
 const imgById = id => images.find(x => x.id === id);
 const labelOf = id => (imgById(id) || {}).label || '';
@@ -168,7 +176,8 @@ function assign(i, id) {
   if (assignment[i] !== id) { views[i] = newView(); fits[i] = (imgById(id) || {}).fit || 'cover'; }
   const old = labelOf(assignment[i]);
   assignment[i] = id;
-  if ($('showNames').checked && (!captions[i].trim() || captions[i] === old)) captions[i] = labelOf(id);
+  const im = imgById(id), want = (im && im.kind === 'logo') ? '' : labelOf(id);
+  if ($('showNames').checked && (!captions[i].trim() || captions[i] === old || (old && !captions[i]))) captions[i] = want;
 }
 function targetCell() {
   const free = assignment.findIndex(a => !a);
@@ -178,8 +187,10 @@ function targetCell() {
 /* ---------- Bibliothek (Seitenleiste) ---------- */
 function showZoom(im) { const z = $('zoomBox'); z.querySelector('img').src = im.src; z.querySelector('div').textContent = im.label; z.classList.add('open'); }
 function renderLib() {
-  const lib = $('lib'); lib.innerHTML = '';
-  images.forEach(im => {
+  const lib = $('lib'); lib.innerHTML = ''; lib.className = 'lib' + (libTab === 'logo' ? ' logos' : '');
+  $('tabBild').className = libTab === 'bild' ? 'on' : ''; $('tabLogo').className = libTab === 'logo' ? 'on' : '';
+  $('nBild').textContent = '(' + images.filter(i => i.kind !== 'logo').length + ')'; $('nLogo').textContent = '(' + images.filter(i => i.kind === 'logo').length + ')';
+  images.filter(im => (im.kind === 'logo') === (libTab === 'logo')).forEach(im => {
     const d = document.createElement('div'); d.className = 'thc' + (assignment.includes(im.id) ? ' used' : '');
     d.draggable = true; d.title = im.label;
     d.innerHTML = '<div class="th"><img alt=""><button class="zoom" title="Vergrößern">🔍</button><button class="del" title="Aus der Liste entfernen">×</button></div><div class="tl"></div>';
@@ -203,7 +214,7 @@ function renderGrid() {
   const g = $('grid'); g.innerHTML = '';
   for (let i = 0; i < N; i++) {
     const im = imgById(assignment[i]);
-    const c = document.createElement('div'); c.className = 'cell' + (i === selected ? ' sel' : '') + (im ? ' has-img' : ' empty');
+    const c = document.createElement('div'); c.className = 'cell' + (i === selected ? ' sel' : '') + (im ? ' has-img' : ' empty') + (im && im.kind === 'logo' ? ' logo' : '');
     const pic = document.createElement('div'); pic.className = 'pic'; c.appendChild(pic);
     let imgEl = null;
     if (im) { imgEl = document.createElement('img'); imgEl.className = 'free'; imgEl.src = im.src; imgEl.draggable = false; pic.appendChild(imgEl); }
@@ -273,7 +284,7 @@ async function addFiles(files, startCell) {
   const srcs = await Promise.all(list.map(readFile));
   const added = [];
   list.forEach((f, n) => {
-    const img = { id: String(nextId++), label: nameOf(f), src: srcs[n] };
+    const img = { id: String(nextId++), label: nameOf(f), src: srcs[n], kind: libTab, fit: libTab === 'logo' ? 'contain' : undefined };
     images.push(img); added.push(img);
     const cell = (typeof startCell === 'number' && n === 0) ? startCell : assignment.findIndex(a => !a);
     if (cell > -1) assign(cell, img.id);
@@ -303,11 +314,11 @@ async function resizeImg(src) {
   return { dataUrl: png ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.9), ext: png ? 'png' : 'jpg' };
 }
 async function saveLocal(img) {
-  try { const { dataUrl } = await resizeImg(img.src); img.src = dataUrl; img.dbKey = await idb('readwrite', st => st.put({ label: img.label, src: dataUrl })); } catch (e) {}
+  try { const { dataUrl } = await resizeImg(img.src); img.src = dataUrl; img.dbKey = await idb('readwrite', st => st.put({ label: img.label, src: dataUrl, kind: img.kind || 'bild' })); } catch (e) {}
 }
 const dropLocal = img => { const k = img.dbKey; if (k != null) idb('readwrite', st => st.delete(k)).catch(() => {}); };
 async function loadLocal() {
-  try { (await idb('readonly', st => st.getAll()) || []).forEach(r => images.push({ id: String(nextId++), label: r.label, src: r.src, dbKey: r.key })); renderLib(); } catch (e) {}
+  try { (await idb('readonly', st => st.getAll()) || []).forEach(r => images.push({ id: String(nextId++), label: r.label, src: r.src, dbKey: r.key, kind: r.kind || 'bild', fit: r.kind === 'logo' ? 'contain' : undefined })); renderLib(); } catch (e) {}
 }
 
 /* ---------- Speicher: GitHub-Repo (optional) ---------- */
@@ -320,34 +331,37 @@ async function saveToRepo(img) {
     setStatus('Speichere „' + img.label + '“ im Repo …');
     const { dataUrl, ext } = await resizeImg(img.src);
     const slug = img.label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bild';
+    const dir = img.kind === 'logo' ? 'logos' : 'images';
     const file = Date.now() + '-' + slug + '.' + ext;
-    let res = await gh('images/' + file, { method: 'PUT', body: JSON.stringify({ message: 'Bild hinzufügen: ' + img.label, content: dataUrl.split(',')[1], branch: BRANCH }) });
+    let res = await gh(dir + '/' + file, { method: 'PUT', body: JSON.stringify({ message: 'Bild hinzufügen: ' + img.label, content: dataUrl.split(',')[1], branch: BRANCH }) });
     if (!res.ok) throw new Error('Bild-Upload: HTTP ' + res.status + ([401, 403, 404].includes(res.status) ? ' (Token/Rechte prüfen)' : ''));
     for (let t = 0; t < 3; t++) {
-      res = await gh('images/index.json?ref=' + BRANCH);
+      res = await gh(dir + '/index.json?ref=' + BRANCH);
       let list = [], sha;
       if (res.ok) { const j = await res.json(); sha = j.sha; list = JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\n/g, ''))))); }
-      list.push({ file, label: img.label });
-      res = await gh('images/index.json', { method: 'PUT', body: JSON.stringify({ message: 'Bildliste aktualisieren', content: b64(JSON.stringify(list, null, 2) + '\n'), branch: BRANCH, ...(sha ? { sha } : {}) }) });
+      list.push({ file, label: img.label, ...(img.kind === 'logo' ? { fit: 'contain' } : {}) });
+      res = await gh(dir + '/index.json', { method: 'PUT', body: JSON.stringify({ message: 'Bildliste aktualisieren', content: b64(JSON.stringify(list, null, 2) + '\n'), branch: BRANCH, ...(sha ? { sha } : {}) }) });
       if (res.ok) break;
       if (res.status !== 409 && res.status !== 422) throw new Error('Bildliste: HTTP ' + res.status);
     }
     if (!res.ok) throw new Error('Bildliste konnte nicht aktualisiert werden');
-    img.remote = true; img.file = file; dropLocal(img); img.dbKey = null;
+    img.remote = true; img.file = file; img.dir = dir; dropLocal(img); img.dbKey = null;
     setStatus('✓ „' + img.label + '“ im Repo gespeichert (auf der Webseite in 1–2 Min. für alle sichtbar).');
   } catch (e) { setStatus('Fehler beim Speichern im Repo: ' + e.message, true); $('gh').open = true; }
 }
 async function loadRemote() {
-  const add = (file, label, fit) => { if (!images.some(i => i.file === file)) images.push({ id: String(nextId++), label, file, fit, src: 'images/' + encodeURIComponent(file), remote: true }); };
   const clean = f => f.replace(/\.[^.]+$/, '').replace(/^\d{10,}-/, '').replace(/[_-]+/g, ' ').trim();
-  try {   // 1) Bildliste mit Namen (von der Seite selbst hochgeladene Bilder)
-    const res = await fetch('images/index.json', { cache: 'no-store' });
-    if (res.ok) (await res.json()).forEach(e => add(e.file, e.label, e.fit));
-  } catch (e) {}
-  try {   // 2) Ordner direkt lesen: Dateien, die jemand per GitHub-Oberfläche in /images ablegt, erscheinen automatisch
-    const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/images?ref=' + BRANCH);
-    if (res.ok) (await res.json()).filter(f => f.type === 'file' && /\.(png|jpe?g|webp|gif)$/i.test(f.name)).forEach(f => add(f.name, clean(f.name)));
-  } catch (e) {}
+  for (const [dir, kind] of [['images', 'bild'], ['logos', 'logo']]) {
+    const add = (file, label, fit) => { if (!images.some(i => i.file === file && i.dir === dir)) images.push({ id: String(nextId++), label, file, dir, kind, fit: fit || (kind === 'logo' ? 'contain' : undefined), src: dir + '/' + encodeURIComponent(file), remote: true }); };
+    try {   // 1) Liste mit Namen
+      const res = await fetch(dir + '/index.json', { cache: 'no-store' });
+      if (res.ok) (await res.json()).forEach(e => add(e.file, e.label, e.fit));
+    } catch (e) {}
+    try {   // 2) Ordner direkt lesen: per GitHub-Oberfläche abgelegte Dateien erscheinen automatisch
+      const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/' + dir + '?ref=' + BRANCH);
+      if (res.ok) (await res.json()).filter(f => f.type === 'file' && /\.(png|jpe?g|webp|gif)$/i.test(f.name)).forEach(f => add(f.name, clean(f.name)));
+    } catch (e) {}
+  }
   renderLib();
 }
 
@@ -370,7 +384,7 @@ $('png').onclick = async () => {
     if (!imgById(assignment[i])) continue;   // leere Felder nicht exportieren
     const x = pad + (i % cols)*(cw+gap), y = top + Math.floor(i/cols)*(ch+gap);
     ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 6*mm); ctx.clip();
-    ctx.fillStyle = '#e8f6fd'; ctx.fillRect(x, y, cw, ch);
+    ctx.fillStyle = (imgById(assignment[i]) || {}).kind === 'logo' ? '#fff' : '#e8f6fd'; ctx.fillRect(x, y, cw, ch);
     const ax = x + bw, ay = y + bw, aw = cw - 2*bw;
     const im = imgById(assignment[i]), fs = 8.5*pt, lhh = fs*1.2; let lines = [];
     const cap = (im && $('showNames').checked) ? captions[i].trim() : '';
@@ -403,6 +417,8 @@ window.addEventListener('afterprint', fitPreview);
 window.addEventListener('resize', fitPreview);
 
 /* ---------- Events ---------- */
+$('tabBild').onclick = () => { libTab = 'bild'; renderLib(); };
+$('tabLogo').onclick = () => { libTab = 'logo'; renderLib(); };
 $('zoomBox').onclick = () => $('zoomBox').classList.remove('open');
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('zoomBox').classList.remove('open'); });
 $('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
@@ -414,7 +430,7 @@ drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length && !e.target.closest('.cell,#drop')) addFiles(e.dataTransfer.files); });
 $('title').oninput = $('sub').oninput = renderText;
-$('showNames').onchange = () => { if ($('showNames').checked) captions = captions.map((c, i) => c.trim() || labelOf(assignment[i])); renderGrid(); };
+$('showNames').onchange = () => { if ($('showNames').checked) captions = captions.map((c, i) => c.trim() || ((imgById(assignment[i]) || {}).kind === 'logo' ? '' : labelOf(assignment[i]))); renderGrid(); };
 $('print').onclick = () => window.print();
 $('pushLocal').onclick = async () => {
   if (!$('token').value.trim()) { setStatus('Bitte zuerst einen Token eintragen.', true); return; }
