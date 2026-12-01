@@ -71,9 +71,12 @@
   .pic { flex:1; min-height:0; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
   .pic .ph { color:#7a9bb0; font-size:11pt; text-align:center; padding:0 6mm; line-height:1.35; cursor:pointer; }
   img.free { position:absolute; max-width:none; max-height:none; object-fit:fill; user-select:none; -webkit-user-drag:none; }
-  .price { position:absolute; right:0; top:50%; transform:translateY(-50%); z-index:3; background:var(--yellow); color:var(--blue); font-size:16pt; font-weight:700; line-height:1.2; padding:2.2mm 3mm 2.2mm 4.5mm; border-radius:3mm 0 0 3mm; min-width:14mm; text-align:center; outline:none; white-space:nowrap; cursor:text; box-shadow:0 1px 4px rgba(0,0,0,.25); }
-  .price.empty { background:rgba(255,255,255,.75); box-shadow:none; border:1.5px dashed var(--blue); border-right:0; opacity:0; transition:opacity .15s; font-size:11pt; font-weight:500; }
-  .price.empty:before { content:'Preis'; opacity:.55; }
+  .price { position:absolute; right:2mm; top:50%; transform:translateY(-50%); z-index:3; width:24mm; height:24mm; border-radius:50%; background:#E30613; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; outline:none; white-space:nowrap; cursor:text; box-shadow:0 1px 5px rgba(0,0,0,.3); line-height:1; text-align:center; }
+  .price .pi { font-size:30pt; letter-spacing:-.02em; }
+  .price .pc { font-size:15pt; position:relative; top:-10.8pt; margin-left:.3mm; }
+  .price .pt { font-size:13pt; padding:0 2mm; white-space:normal; }
+  .price.empty { background:rgba(255,255,255,.8); color:var(--blue); box-shadow:none; border:1.5px dashed var(--blue); font-size:11pt; font-weight:500; opacity:0; transition:opacity .15s; }
+  .price.empty:before { content:'Preis'; opacity:.6; }
   .cell:hover .price.empty, .cell.sel .price.empty, .price.empty:focus { opacity:1; }
   @media (hover:none) { .price.empty { opacity:1; } }
   .cap { flex:0 0 auto; background:#fff; color:var(--blue); font-size:8.5pt; font-weight:500; line-height:1.2; text-align:center; padding:1.6mm 2mm; white-space:pre-line; outline:none; cursor:text; }
@@ -215,6 +218,14 @@ function renderLib() {
   $('libHint').style.display = images.length ? '' : 'none';
 }
 
+/* ---------- Preis: 1,49 -> große Euro, kleine hochgestellte Cent ---------- */
+function parsePrice(t) { const m = String(t).trim().match(/^(\d+)\s*[,.]\s*(\d{1,2})\s*(?:€|eur|euro)?\s*$/i); return m ? { i: m[1], c: m[2].padEnd(2, '0') } : null; }
+function paintPrice(el, t) {
+  el.textContent = ''; const p = parsePrice(t);
+  if (p) { const a = document.createElement('span'); a.className = 'pi'; a.textContent = p.i + ','; const b = document.createElement('span'); b.className = 'pc'; b.textContent = p.c; el.append(a, b); }
+  else if (t.trim()) { const s = document.createElement('span'); s.className = 'pt'; s.textContent = t.trim(); el.appendChild(s); }
+}
+
 /* ---------- Plakat-Raster ---------- */
 function renderGrid() {
   const g = $('grid'); g.innerHTML = '';
@@ -227,9 +238,10 @@ function renderGrid() {
     else { const ph = document.createElement('div'); ph.className = 'ph'; ph.innerHTML = '＋<br>Bild hierher ziehen<br>oder klicken'; ph.onclick = () => { selected = i; $('fileCell').dataset.cell = i; $('fileCell').click(); }; pic.appendChild(ph); }
     if (im) {
       const pr = document.createElement('div'); pr.className = 'price' + (prices[i].trim() ? '' : ' empty');
-      pr.contentEditable = 'true'; pr.spellcheck = false; pr.textContent = prices[i]; pr.title = 'Preis eintragen (optional) – wird nur gezeigt, wenn etwas drinsteht';
-      pr.oninput = () => { prices[i] = pr.innerText.replace(/\n/g, ' '); pr.classList.toggle('empty', !prices[i].trim()); };
-      pr.onblur = () => { prices[i] = prices[i].trim(); if (!prices[i]) pr.classList.add('empty'); };
+      pr.contentEditable = 'true'; pr.spellcheck = false; paintPrice(pr, prices[i]); pr.title = 'Preis eintragen, z. B. 1,49 (optional – wird nur gezeigt, wenn etwas drinsteht)';
+      pr.onfocus = () => { pr.classList.remove('empty'); pr.textContent = prices[i]; };
+      pr.oninput = () => { prices[i] = pr.innerText.replace(/\n/g, ' '); };
+      pr.onblur = () => { prices[i] = pr.innerText.replace(/\n/g, ' ').trim(); paintPrice(pr, prices[i]); pr.classList.toggle('empty', !prices[i]); };
       pr.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pr.blur(); } };
       pr.onpointerdown = e => e.stopPropagation();
       pic.appendChild(pr);
@@ -411,11 +423,21 @@ $('png').onclick = async () => {
     }
     const pTxt = im ? prices[i].trim() : '';
     if (pTxt) {
-      ctx.font = `700 ${16*pt}px ${F}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      const tw = Math.max(ctx.measureText(pTxt).width, 14*mm - 7.5*mm), bwid = tw + 7.5*mm, bh = 16*pt*1.2 + 4.4*mm, r = 3*mm;
-      const bx = ax + aw - bwid, by = ay + ph/2 - bh/2;
-      ctx.fillStyle = '#FFC841'; ctx.beginPath(); ctx.moveTo(bx + r, by); ctx.lineTo(bx + bwid, by); ctx.lineTo(bx + bwid, by + bh); ctx.lineTo(bx + r, by + bh); ctx.arcTo(bx, by + bh, bx, by + bh - r, r); ctx.lineTo(bx, by + r); ctx.arcTo(bx, by, bx + r, by, r); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#1E3E95'; ctx.textAlign = 'center'; ctx.fillText(pTxt, bx + 4.5*mm + tw/2, by + bh/2 + 0.5*mm); ctx.textBaseline = 'alphabetic';
+      const R = 12*mm, cx = ax + aw - 2*mm - R, cy = ay + ph/2;
+      ctx.fillStyle = '#E30613'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+      const pp = parsePrice(pTxt);
+      if (pp) {
+        const fi = 30*pt, fc = 15*pt, ti = pp.i + ',', mg = 0.3*mm;
+        ctx.font = `700 ${fi}px ${F}`; const wi = ctx.measureText(ti).width;
+        ctx.font = `700 ${fc}px ${F}`; const wc = ctx.measureText(pp.c).width;
+        const x0 = cx - (wi + mg + wc)/2, base = cy + fi*0.36;
+        ctx.font = `700 ${fi}px ${F}`; ctx.fillText(ti, x0, base);
+        ctx.font = `700 ${fc}px ${F}`; ctx.fillText(pp.c, x0 + wi + mg, base - 10.8*pt);
+      } else {
+        ctx.font = `700 ${13*pt}px ${F}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(pTxt, cx, cy, 2*R - 5*mm);
+      }
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     }
     if (lines.length) {
       ctx.fillStyle = '#fff'; ctx.fillRect(ax, ay + ph, aw, capH);
