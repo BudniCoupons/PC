@@ -71,6 +71,11 @@
   .pic { flex:1; min-height:0; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
   .pic .ph { color:#7a9bb0; font-size:11pt; text-align:center; padding:0 6mm; line-height:1.35; cursor:pointer; }
   img.free { position:absolute; max-width:none; max-height:none; object-fit:fill; user-select:none; -webkit-user-drag:none; }
+  .price { position:absolute; right:0; top:50%; transform:translateY(-50%); z-index:3; background:var(--yellow); color:var(--blue); font-size:16pt; font-weight:700; line-height:1.2; padding:2.2mm 3mm 2.2mm 4.5mm; border-radius:3mm 0 0 3mm; min-width:14mm; text-align:center; outline:none; white-space:nowrap; cursor:text; box-shadow:0 1px 4px rgba(0,0,0,.25); }
+  .price.empty { background:rgba(255,255,255,.75); box-shadow:none; border:1.5px dashed var(--blue); border-right:0; opacity:0; transition:opacity .15s; font-size:11pt; font-weight:500; }
+  .price.empty:before { content:'Preis'; opacity:.55; }
+  .cell:hover .price.empty, .cell.sel .price.empty, .price.empty:focus { opacity:1; }
+  @media (hover:none) { .price.empty { opacity:1; } }
   .cap { flex:0 0 auto; background:#fff; color:var(--blue); font-size:8.5pt; font-weight:500; line-height:1.2; text-align:center; padding:1.6mm 2mm; white-space:pre-line; outline:none; cursor:text; }
   .tools { position:absolute; top:2.5mm; right:2.5mm; z-index:5; display:flex; gap:1.5mm; opacity:0; transition:opacity .15s; }
   .cell:hover .tools, .cell.sel .tools { opacity:1; }
@@ -85,7 +90,7 @@
   @page { size:A4 portrait; margin:0; }
   @media print {
     body { background:#fff; display:block; }
-    aside, .tools, #zoomBox { display:none !important; }
+    aside, .tools, #zoomBox, .price.empty { display:none !important; }
     main { padding:0; display:block; overflow:visible; }
     .poster { transform:none !important; box-shadow:none; margin:0; }
     .cell .ph, .cell.sel { box-shadow:none; }
@@ -145,6 +150,7 @@ const N = 6;
 let images = [];                       // {id,label,src,dbKey?,file?,remote?}
 let assignment = Array(N).fill('');
 let captions   = Array(N).fill('');
+let prices     = Array(N).fill('');
 let views = Array.from({ length: N }, () => ({ z: 1, ox: 0, oy: 0 }));
 let fits  = Array(N).fill('cover');    // 'cover' = Feld füllen, 'contain' = ganz sichtbar
 let selected = -1, nextId = 1, libTab = 'bild';   // 'bild' | 'logo'
@@ -173,7 +179,7 @@ const previewScale = () => { const w = $('poster').offsetWidth; return w ? $('po
 
 /* ---------- Zuweisen ---------- */
 function assign(i, id) {
-  if (assignment[i] !== id) { views[i] = newView(); fits[i] = (imgById(id) || {}).fit || 'cover'; }
+  if (assignment[i] !== id) { prices[i] = ''; views[i] = newView(); fits[i] = (imgById(id) || {}).fit || 'cover'; }
   const old = labelOf(assignment[i]);
   assignment[i] = id;
   const im = imgById(id), want = (im && im.kind === 'logo') ? '' : labelOf(id);
@@ -201,7 +207,7 @@ function renderLib() {
     d.querySelector('.zoom').onclick = e => { e.stopPropagation(); showZoom(im); };
     d.querySelector('.del').onclick = e => {
       e.stopPropagation(); dropLocal(im);
-      assignment = assignment.map((a, i) => { if (a === im.id) { captions[i] = ''; return ''; } return a; });
+      assignment = assignment.map((a, i) => { if (a === im.id) { captions[i] = ''; prices[i] = ''; return ''; } return a; });
       images = images.filter(x => x.id !== im.id); renderGrid(); renderLib();
     };
     lib.appendChild(d);
@@ -219,6 +225,15 @@ function renderGrid() {
     let imgEl = null;
     if (im) { imgEl = document.createElement('img'); imgEl.className = 'free'; imgEl.src = im.src; imgEl.draggable = false; pic.appendChild(imgEl); }
     else { const ph = document.createElement('div'); ph.className = 'ph'; ph.innerHTML = '＋<br>Bild hierher ziehen<br>oder klicken'; ph.onclick = () => { selected = i; $('fileCell').dataset.cell = i; $('fileCell').click(); }; pic.appendChild(ph); }
+    if (im) {
+      const pr = document.createElement('div'); pr.className = 'price' + (prices[i].trim() ? '' : ' empty');
+      pr.contentEditable = 'true'; pr.spellcheck = false; pr.textContent = prices[i]; pr.title = 'Preis eintragen (optional) – wird nur gezeigt, wenn etwas drinsteht';
+      pr.oninput = () => { prices[i] = pr.innerText.replace(/\n/g, ' '); pr.classList.toggle('empty', !prices[i].trim()); };
+      pr.onblur = () => { prices[i] = prices[i].trim(); if (!prices[i]) pr.classList.add('empty'); };
+      pr.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pr.blur(); } };
+      pr.onpointerdown = e => e.stopPropagation();
+      pic.appendChild(pr);
+    }
     if (im && $('showNames').checked && captions[i].trim()) {
       const cap = document.createElement('div'); cap.className = 'cap'; cap.contentEditable = 'true'; cap.spellcheck = false; cap.textContent = captions[i];
       cap.title = 'Klicken zum Bearbeiten';
@@ -241,12 +256,12 @@ function renderGrid() {
       mk('+', 'Vergrößern', () => zoom(1.15));
       mk('⤢', 'Feld füllen / ganz sichtbar', () => { fits[i] = fits[i] === 'cover' ? 'contain' : 'cover'; views[i] = newView(); go(); });
       mk('↺', 'Zurücksetzen', () => { views[i] = newView(); fits[i] = 'cover'; go(); });
-      mk('✕', 'Bild entfernen', () => { assignment[i] = ''; captions[i] = ''; views[i] = newView(); renderGrid(); renderLib(); });
+      mk('✕', 'Bild entfernen', () => { assignment[i] = ''; captions[i] = ''; prices[i] = ''; views[i] = newView(); renderGrid(); renderLib(); });
       c.appendChild(t);
 
       // Ziehen = verschieben, Mausrad = zoomen
       let drag = null;
-      c.addEventListener('pointerdown', e => { if (e.button !== 0 || e.target.closest('.cap,.tools')) return; selected = i; document.querySelectorAll('.cell.sel').forEach(x => x.classList.remove('sel')); c.classList.add('sel'); drag = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId); });
+      c.addEventListener('pointerdown', e => { if (e.button !== 0 || e.target.closest('.cap,.tools,.price')) return; selected = i; document.querySelectorAll('.cell.sel').forEach(x => x.classList.remove('sel')); c.classList.add('sel'); drag = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId); });
       c.addEventListener('pointermove', e => {
         if (!drag) return;
         const sc = previewScale();
@@ -393,6 +408,14 @@ $('png').onclick = async () => {
     if (im) {
       const el = await load(im.src), L = layoutImg(el.width, el.height, aw, ph, fits[i], views[i]);
       ctx.save(); ctx.beginPath(); ctx.rect(ax, ay, aw, ph); ctx.clip(); ctx.drawImage(el, ax + L.x, ay + L.y, L.w, L.h); ctx.restore();
+    }
+    const pTxt = im ? prices[i].trim() : '';
+    if (pTxt) {
+      ctx.font = `700 ${16*pt}px ${F}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const tw = Math.max(ctx.measureText(pTxt).width, 14*mm - 7.5*mm), bwid = tw + 7.5*mm, bh = 16*pt*1.2 + 4.4*mm, r = 3*mm;
+      const bx = ax + aw - bwid, by = ay + ph/2 - bh/2;
+      ctx.fillStyle = '#FFC841'; ctx.beginPath(); ctx.moveTo(bx + r, by); ctx.lineTo(bx + bwid, by); ctx.lineTo(bx + bwid, by + bh); ctx.lineTo(bx + r, by + bh); ctx.arcTo(bx, by + bh, bx, by + bh - r, r); ctx.lineTo(bx, by + r); ctx.arcTo(bx, by, bx + r, by, r); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1E3E95'; ctx.textAlign = 'center'; ctx.fillText(pTxt, bx + 4.5*mm + tw/2, by + bh/2 + 0.5*mm); ctx.textBaseline = 'alphabetic';
     }
     if (lines.length) {
       ctx.fillStyle = '#fff'; ctx.fillRect(ax, ay + ph, aw, capH);
